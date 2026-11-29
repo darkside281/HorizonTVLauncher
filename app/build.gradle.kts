@@ -12,8 +12,8 @@ android {
     applicationId = "com.horizontv.launcher"
     minSdk = 24
     targetSdk = 36
-    versionCode = 105
-    versionName = "2.5.61"
+    versionCode = 106
+    versionName = "2.5.62"
   }
 
   buildTypes {

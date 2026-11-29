@@ -397,11 +397,38 @@ fun SettingsOverlay(
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Column {
-                Text(
-                  text = "Customize",
-                  style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                  color = Color.White,
-                )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Text(
+                    text = "Customize",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                  )
+                  Box(
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(50))
+                      .background(
+                        Brush.horizontalGradient(
+                          colors = listOf(
+                            Color(0xFF2DD4BF),
+                            Color(0xFF38BDF8),
+                            Color(0xFFC084FC),
+                          ),
+                        ),
+                      )
+                      .padding(horizontal = 9.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Text(
+                      text = "v$appVersionName",
+                      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                      color = Color(0xFF07101E),
+                      maxLines = 1,
+                    )
+                  }
+                }
                 Text(
                   text = if (isAdvancedMode) "All sections & settings" else "Quick essentials • Live preview",
                   style = MaterialTheme.typography.labelMedium,
