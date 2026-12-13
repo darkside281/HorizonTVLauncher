@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
@@ -81,6 +82,7 @@ fun LauncherTopBar(
   clockFontWeight: ClockFontWeight = ClockFontWeight.LIGHT,
   showSearchButton: Boolean,
   isSearchActive: Boolean,
+  showSurpriseMeButton: Boolean = false,
   showTvInputsButton: Boolean = false,
   weatherData: WeatherData?,
   weatherEnabled: Boolean,
@@ -90,6 +92,7 @@ fun LauncherTopBar(
   weatherIconStyle: WeatherIconStyle,
   weatherShowBackdrop: Boolean,
   onToggleSearch: () -> Unit,
+  onOpenSurpriseMe: () -> Unit = {},
   onOpenTvInputs: () -> Unit = {},
   onOpenCustomize: () -> Unit,
   onOpenSystemSettings: () -> Unit,
@@ -167,6 +170,22 @@ fun LauncherTopBar(
             },
         )
       }
+      if (showSurpriseMeButton) {
+        QuickActionIcon(
+          icon = Icons.Rounded.Casino,
+          contentDescription = "Surprise Me — Movie Night Picker",
+          accent = accent,
+          onClick = onOpenSurpriseMe,
+          onFocused = onTopBarFocused,
+          modifier = Modifier
+            .then(if (!showSearchButton) Modifier.focusRequester(topBarFocusRequester) else Modifier)
+            .focusProperties {
+              up = FocusRequester.Cancel
+              if (!showSearchButton) left = FocusRequester.Cancel
+              if (downFocusRequester != null) down = downFocusRequester
+            },
+        )
+      }
       if (showTvInputsButton) {
         QuickActionIcon(
           icon = Icons.Rounded.SettingsInputHdmi,
@@ -175,10 +194,10 @@ fun LauncherTopBar(
           onClick = onOpenTvInputs,
           onFocused = onTopBarFocused,
           modifier = Modifier
-            .then(if (!showSearchButton) Modifier.focusRequester(topBarFocusRequester) else Modifier)
+            .then(if (!showSearchButton && !showSurpriseMeButton) Modifier.focusRequester(topBarFocusRequester) else Modifier)
             .focusProperties {
               up = FocusRequester.Cancel
-              if (!showSearchButton) left = FocusRequester.Cancel
+              if (!showSearchButton && !showSurpriseMeButton) left = FocusRequester.Cancel
               if (downFocusRequester != null) down = downFocusRequester
             },
         )
@@ -190,10 +209,10 @@ fun LauncherTopBar(
         onClick = onOpenCustomize,
         onFocused = onTopBarFocused,
         modifier = Modifier
-          .then(if (!showSearchButton && !showTvInputsButton) Modifier.focusRequester(topBarFocusRequester) else Modifier)
+          .then(if (!showSearchButton && !showSurpriseMeButton && !showTvInputsButton) Modifier.focusRequester(topBarFocusRequester) else Modifier)
           .focusProperties {
             up = FocusRequester.Cancel
-            if (!showSearchButton && !showTvInputsButton) left = FocusRequester.Cancel
+            if (!showSearchButton && !showSurpriseMeButton && !showTvInputsButton) left = FocusRequester.Cancel
             if (downFocusRequester != null) down = downFocusRequester
           },
       )

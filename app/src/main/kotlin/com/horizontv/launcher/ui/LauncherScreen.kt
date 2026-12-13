@@ -92,7 +92,13 @@ import com.horizontv.launcher.model.ResolvedAppRow
 import com.horizontv.launcher.model.RowTileEntry
 import com.horizontv.launcher.model.ScreensaverMode
 import com.horizontv.launcher.model.SearchProviderFilter
+import com.horizontv.launcher.model.StreamingArtworkSource
 import com.horizontv.launcher.model.StreamingOffer
+import com.horizontv.launcher.model.StreamingSearchItem
+import com.horizontv.launcher.model.SurprisePick
+import com.horizontv.launcher.model.SurpriseSourceFilter
+import com.horizontv.launcher.model.SurpriseTypeFilter
+import com.horizontv.launcher.model.TrendingBrowserTab
 import com.horizontv.launcher.model.TvInputSource
 import com.horizontv.launcher.model.UpdateCheckSchedule
 import com.horizontv.launcher.model.WeatherForecastSize
@@ -116,7 +122,11 @@ import com.horizontv.launcher.ui.components.LauncherTopBar
 import com.horizontv.launcher.ui.components.RenameTextDialog
 import com.horizontv.launcher.ui.components.ScreensaverOverlay
 import com.horizontv.launcher.ui.components.SettingsOverlay
+import com.horizontv.launcher.ui.components.StreamingTitleDetailsDialog
+import com.horizontv.launcher.ui.components.SurpriseMeDialog
 import com.horizontv.launcher.ui.components.TileOrderDialog
+import com.horizontv.launcher.ui.components.TrendingBrowserDialog
+import com.horizontv.launcher.ui.components.TrendingRowSection
 import com.horizontv.launcher.ui.components.TvInputsDialog
 import com.horizontv.launcher.ui.components.UniversalSearchDialog
 import com.horizontv.launcher.ui.components.WeatherSetupDialog
@@ -176,6 +186,7 @@ fun LauncherScreen(
   onClearRecentSearches: () -> Unit = {},
   onVoiceSearch: () -> Unit = {},
   onSelectSearchProvider: (SearchProviderFilter) -> Unit,
+  onSelectSearchMediaTypeFilter: (SurpriseTypeFilter) -> Unit = {},
   onOpenJellyfinSearchItem: (JellyfinSearchItem) -> Unit,
   onOpenStreamingOffer: (StreamingOffer) -> Unit,
   onLoadMoreStreaming: () -> Unit = {},
@@ -219,6 +230,8 @@ fun LauncherScreen(
   onToggleWeatherUnit: () -> Unit,
   onSetWeatherIconStyle: (String) -> Unit,
   onToggleWeatherBackdrop: () -> Unit,
+  onToggleWeatherAmbientMood: () -> Unit = {},
+  onToggleWeatherAmbientParticles: () -> Unit = {},
   onRefreshWeather: () -> Unit,
   onToggle24HourClock: () -> Unit,
   onSetGridColumns: (Int) -> Unit,
@@ -237,8 +250,27 @@ fun LauncherScreen(
   onToggleJustWatchShowAgeRating: () -> Unit = {},
   onToggleShowAllAppsSection: () -> Unit,
   onToggleShowContinueWatchingRow: () -> Unit = {},
+  onToggleContinueWatchingHoverBackdrop: () -> Unit = {},
+  onToggleSeparateContinueWatchingByType: () -> Unit = {},
+  onToggleShowTrendingRow: () -> Unit = {},
+  onOpenTrendingDetails: (StreamingSearchItem) -> Unit = {},
+  onCloseTrendingDetails: () -> Unit = {},
+  onOpenTrendingBrowser: () -> Unit = {},
+  onCloseTrendingBrowser: () -> Unit = {},
+  onSelectTrendingBrowserTab: (TrendingBrowserTab) -> Unit = {},
+  onLoadMoreTrendingBrowser: () -> Unit = {},
+  onToggleShowSurpriseMeButton: () -> Unit = {},
+  onSetStreamingArtworkSource: (String) -> Unit = {},
+  onOpenSurpriseMe: () -> Unit = {},
+  onCloseSurpriseMe: () -> Unit = {},
+  onSelectSurpriseTypeFilter: (SurpriseTypeFilter) -> Unit = {},
+  onSelectSurpriseSourceFilter: (SurpriseSourceFilter) -> Unit = {},
+  onSpinSurpriseMe: () -> Unit = {},
+  onWatchSurprisePick: (SurprisePick) -> Unit = {},
   onSetSettingsAdvancedMode: (Boolean) -> Unit = {},
   onOpenContinueWatchingItem: (ContinueWatchingItem) -> Unit = {},
+  onFocusContinueWatchingItem: (ContinueWatchingItem) -> Unit = {},
+  onClearContinueWatchingHover: () -> Unit = {},
   onToggleShowAddAppTile: () -> Unit,
   onToggleShowTileTitles: () -> Unit,
   onToggleShowTvInputsButton: () -> Unit = {},
@@ -530,10 +562,14 @@ fun LauncherScreen(
     AmbientBackground(
       theme = theme,
       customWallpaperUri = state.settings.customWallpaperUri,
-      jellyfinSlide = if (state.settings.jellyfinEnabled) state.jellyfinSlide else null,
+      jellyfinSlide = state.continueWatchingHoverSlide
+        ?: if (state.settings.jellyfinEnabled) state.jellyfinSlide else null,
       dimAlpha = state.settings.wallpaperDimAlpha,
       focusedTint = state.focusedApp?.tintColor,
       kenBurnsEnabled = state.settings.wallpaperKenBurns,
+      weatherCondition = if (state.settings.weatherEnabled) state.weatherData?.condition else null,
+      weatherAmbientMood = state.settings.weatherAmbientMood,
+      weatherAmbientParticles = state.settings.weatherAmbientParticles,
     )
 
     if (state.isLoading) {
@@ -582,9 +618,17 @@ fun LauncherScreen(
         ).dp
       var allAppsGridY by remember { mutableIntStateOf(0) }
 
+      val hasInWindowOverlay = state.isSearchVisible || state.isSettingsOpen || state.isScreensaverActive
+
       Column(
         modifier = Modifier
           .fillMaxSize()
+          .focusProperties {
+            canFocus = !hasInWindowOverlay
+            onEnter = {
+              if (hasInWindowOverlay) cancelFocusChange()
+            }
+          }
           .navigationBarsPadding()
           .padding(
             top = if (minimalistMode) 24.dp else 30.dp,
@@ -618,6 +662,7 @@ fun LauncherScreen(
               clockFontWeight = clockFontWeight,
               showSearchButton = state.settings.showSearchBar,
               isSearchActive = state.isSearchVisible,
+              showSurpriseMeButton = state.settings.showSurpriseMeButton,
               showTvInputsButton = state.settings.showTvInputsButton && state.tvInputs.isNotEmpty(),
               weatherData = state.weatherData,
               weatherEnabled = state.settings.weatherEnabled,
@@ -627,6 +672,7 @@ fun LauncherScreen(
               weatherIconStyle = WeatherIconStyle.fromId(state.settings.weatherIconStyle),
               weatherShowBackdrop = state.settings.weatherShowBackdrop,
               onToggleSearch = onToggleSearch,
+              onOpenSurpriseMe = onOpenSurpriseMe,
               onOpenTvInputs = onOpenTvInputs,
               onOpenCustomize = onOpenSettings,
               onOpenSystemSettings = onOpenSystemSettings,
@@ -634,6 +680,7 @@ fun LauncherScreen(
               downFocusRequester = rowEntryRequester(heroRow),
               onTopBarFocused = {
                 isHeroEntryFocused = false
+                onClearContinueWatchingHover()
                 requestDockScroll(0)
               },
             )
@@ -666,10 +713,11 @@ fun LauncherScreen(
           }
 
           // Bottom-Right Locked ClearLogo / Reddit Credit Slot
-          val activeSlide = if (state.settings.jellyfinEnabled && state.settings.activeWallpaperShowTitle) {
-            state.jellyfinSlide
-          } else {
-            null
+          val isHoverPreviewSlide = state.continueWatchingHoverSlide != null
+          val activeSlide = when {
+            isHoverPreviewSlide -> state.continueWatchingHoverSlide
+            state.settings.jellyfinEnabled && state.settings.activeWallpaperShowTitle -> state.jellyfinSlide
+            else -> null
           }
           Box(
             modifier = Modifier
@@ -699,7 +747,7 @@ fun LauncherScreen(
                       alignment = Alignment.BottomEnd,
                       modifier = Modifier.fillMaxSize(),
                     )
-                  } else if (state.settings.activeWallpaperProvider == MediaWallpaperProvider.REDDIT) {
+                  } else if (!isHoverPreviewSlide && state.settings.activeWallpaperProvider == MediaWallpaperProvider.REDDIT) {
                     Surface(
                       shape = RoundedCornerShape(50),
                       color = Color.Black.copy(alpha = 0.42f),
@@ -760,28 +808,61 @@ fun LauncherScreen(
             ) {
               CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
                 // Primary Row (Row 0)
-                val showCwRow = state.settings.showContinueWatchingRow && state.continueWatchingItems.isNotEmpty()
-                val cwEntryRequester = if (showCwRow) {
-                  val cwListState = rowListStates["__cw__"]
+                val cwSections: List<Triple<String, String, List<ContinueWatchingItem>>> =
+                  if (state.settings.showContinueWatchingRow && state.continueWatchingItems.isNotEmpty()) {
+                    if (state.settings.separateContinueWatchingByType) {
+                      buildList {
+                        val movies = state.continueWatchingItems.filter { !it.isEpisode }
+                        val shows = state.continueWatchingItems.filter { it.isEpisode }
+                        if (movies.isNotEmpty()) add(Triple("__cw_movies__", "Continue Watching — Movies", movies))
+                        if (shows.isNotEmpty()) add(Triple("__cw_shows__", "Continue Watching — TV Shows", shows))
+                      }
+                    } else {
+                      listOf(Triple("__cw__", "Continue Watching", state.continueWatchingItems))
+                    }
+                  } else {
+                    emptyList()
+                  }
+                fun cwEntryRequesterFor(section: Triple<String, String, List<ContinueWatchingItem>>): FocusRequester {
+                  val (secKey, _, secItems) = section
+                  val cwListState = rowListStates[secKey]
                   val visibleCwIndices = cwListState?.layoutInfo?.visibleItemsInfo?.map { it.index }.orEmpty()
-                  val lastCwId = lastFocusedPackageByRow["__cw__"]
+                  val lastCwId = lastFocusedPackageByRow[secKey]
                   val targetCwId = when {
                     lastCwId != null && visibleCwIndices.any { idx ->
-                      state.continueWatchingItems.getOrNull(idx)?.itemId == lastCwId
+                      secItems.getOrNull(idx)?.itemId == lastCwId
                     } -> lastCwId
                     visibleCwIndices.isNotEmpty() -> {
                       val firstVisibleIdx = visibleCwIndices.first()
-                      state.continueWatchingItems.getOrNull(firstVisibleIdx)?.itemId
-                        ?: state.continueWatchingItems.first().itemId
+                      secItems.getOrNull(firstVisibleIdx)?.itemId ?: secItems.first().itemId
                     }
-                    else -> state.continueWatchingItems.first().itemId
+                    else -> secItems.first().itemId
                   }
-                  rowCardFocusRequesters.getOrPut("cw:$targetCwId") { FocusRequester() }
+                  return rowCardFocusRequesters.getOrPut("$secKey:$targetCwId") { FocusRequester() }
+                }
+                val firstCwEntryRequester = cwSections.firstOrNull()?.let { cwEntryRequesterFor(it) }
+                val lastCwEntryRequester = cwSections.lastOrNull()?.let { cwEntryRequesterFor(it) }
+                val showTrendingRow = state.settings.showTrendingRow && state.trendingItems.isNotEmpty()
+                val trendingEntryRequester = if (showTrendingRow) {
+                  val trListState = rowListStates["__trending__"]
+                  val visibleTrIndices = trListState?.layoutInfo?.visibleItemsInfo?.map { it.index }.orEmpty()
+                  val lastTrId = lastFocusedPackageByRow["__trending__"]
+                  val targetTrId = when {
+                    lastTrId != null && visibleTrIndices.any { idx ->
+                      state.trendingItems.getOrNull(idx)?.id == lastTrId
+                    } -> lastTrId
+                    visibleTrIndices.isNotEmpty() -> {
+                      state.trendingItems.getOrNull(visibleTrIndices.first())?.id ?: state.trendingItems.first().id
+                    }
+                    else -> state.trendingItems.first().id
+                  }
+                  rowCardFocusRequesters.getOrPut("__trending__:$targetTrId") { FocusRequester() }
                 } else {
                   null
                 }
                 val afterHeroTarget = when {
-                  cwEntryRequester != null -> cwEntryRequester
+                  firstCwEntryRequester != null -> firstCwEntryRequester
+                  trendingEntryRequester != null -> trendingEntryRequester
                   extraRows.isNotEmpty() -> rowEntryRequester(extraRows.first())
                   else -> firstAllAppsTarget
                 }
@@ -837,37 +918,91 @@ fun LauncherScreen(
                   )
                 }
 
-                // Optional Continue Watching / Up Next Row (Jellyfin / Plex / Emby)
-                if (showCwRow) {
-                  val cwDownTarget = if (extraRows.isNotEmpty()) {
-                    rowEntryRequester(extraRows.first())
+                // Optional Continue Watching / Up Next Row(s) (Jellyfin / Plex / Emby)
+                cwSections.forEachIndexed { cwIdx, section ->
+                  val (secKey, secTitle, secItems) = section
+                  val cwUpTarget = if (cwIdx == 0) {
+                    rowEntryRequester(heroRow)
                   } else {
-                    firstAllAppsTarget
+                    cwEntryRequesterFor(cwSections[cwIdx - 1])
+                  }
+                  val cwDownTarget = when {
+                    cwIdx < cwSections.lastIndex -> cwEntryRequesterFor(cwSections[cwIdx + 1])
+                    trendingEntryRequester != null -> trendingEntryRequester
+                    extraRows.isNotEmpty() -> rowEntryRequester(extraRows.first())
+                    else -> firstAllAppsTarget
                   }
                   Box(
                     modifier = Modifier
                       .fillMaxWidth()
                       .onGloballyPositioned { coords ->
-                        rowYOffsets["__cw__"] = coords.positionInParent().y.toInt()
+                        rowYOffsets[secKey] = coords.positionInParent().y.toInt()
                       },
                   ) {
                     ContinueWatchingRowSection(
-                      items = state.continueWatchingItems,
+                      items = secItems,
                       accent = accent,
                       cardSurface = theme.cardSurface,
                       tileSize = tileSize,
-                      listState = rowListStates.getOrPut("__cw__") { LazyListState() },
-                      upFocusRequester = rowEntryRequester(heroRow),
+                      listState = rowListStates.getOrPut(secKey) { LazyListState() },
+                      upFocusRequester = cwUpTarget,
                       downFocusRequester = cwDownTarget,
                       focusRequesterFor = { itemId ->
-                        rowCardFocusRequesters.getOrPut("cw:$itemId") { FocusRequester() }
+                        rowCardFocusRequesters.getOrPut("$secKey:$itemId") { FocusRequester() }
                       },
                       onFocused = { cwItem ->
-                        lastFocusedPackageByRow["__cw__"] = cwItem.itemId
+                        lastFocusedPackageByRow[secKey] = cwItem.itemId
                         isHeroEntryFocused = false
-                        requestDockScroll(rowYOffsets["__cw__"] ?: 0)
+                        onFocusContinueWatchingItem(cwItem)
+                        requestDockScroll(rowYOffsets[secKey] ?: 0)
                       },
                       onClickItem = onOpenContinueWatchingItem,
+                      compactVerticalPadding = minimalistMode,
+                      cornerStyle = tileCornerStyle,
+                      focusStyle = tileFocusStyle,
+                      tileOpacity = tileOpacity,
+                      tileSpacingDp = tileSpacingDp,
+                      rowTitle = secTitle,
+                    )
+                  }
+                }
+
+                // Optional Ad-Free "Trending on Your Services" Row (JustWatch)
+                if (showTrendingRow) {
+                  val trUpTarget = lastCwEntryRequester ?: rowEntryRequester(heroRow)
+                  val trDownTarget = if (extraRows.isNotEmpty()) {
+                    rowEntryRequester(extraRows.first())
+                  } else {
+                    firstAllAppsTarget
+                  }
+                  val trRegionLabel = JustWatchRegion.fromCode(state.settings.justWatchRegion).code
+                  Box(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .onGloballyPositioned { coords ->
+                        rowYOffsets["__trending__"] = coords.positionInParent().y.toInt()
+                      },
+                  ) {
+                    TrendingRowSection(
+                      items = state.trendingItems,
+                      regionLabel = trRegionLabel,
+                      accent = accent,
+                      cardSurface = theme.cardSurface,
+                      tileSize = tileSize,
+                      listState = rowListStates.getOrPut("__trending__") { LazyListState() },
+                      upFocusRequester = trUpTarget,
+                      downFocusRequester = trDownTarget,
+                      focusRequesterFor = { itemId ->
+                        rowCardFocusRequesters.getOrPut("__trending__:$itemId") { FocusRequester() }
+                      },
+                      onFocused = { trItem ->
+                        lastFocusedPackageByRow["__trending__"] = trItem.id
+                        isHeroEntryFocused = false
+                        onClearContinueWatchingHover()
+                        requestDockScroll(rowYOffsets["__trending__"] ?: 0)
+                      },
+                      onClickItem = onOpenTrendingDetails,
+                      onOpenMoreTrending = onOpenTrendingBrowser,
                       compactVerticalPadding = minimalistMode,
                       cornerStyle = tileCornerStyle,
                       focusStyle = tileFocusStyle,
@@ -880,10 +1015,10 @@ fun LauncherScreen(
                 // Extra Custom Rows (Rows 1..N) with explicit Up/Down focus chain
                 extraRows.forEachIndexed { extraIdx, extraRow ->
                   val prevRow = if (extraIdx == 0) heroRow else extraRows[extraIdx - 1]
-                  val extraUpTarget = if (extraIdx == 0 && cwEntryRequester != null) {
-                    cwEntryRequester
-                  } else {
-                    rowEntryRequester(prevRow)
+                  val extraUpTarget = when {
+                    extraIdx == 0 && trendingEntryRequester != null -> trendingEntryRequester
+                    extraIdx == 0 && lastCwEntryRequester != null -> lastCwEntryRequester
+                    else -> rowEntryRequester(prevRow)
                   }
                   val nextTarget = if (extraIdx < extraRows.lastIndex) {
                     rowEntryRequester(extraRows[extraIdx + 1])
@@ -941,7 +1076,12 @@ fun LauncherScreen(
                 }
 
                 if (state.settings.showAllAppsSection) {
-                  val lastCustomRowEntry = rowEntryRequester(resolvedRows.last())
+                  val lastCustomRowEntry = when {
+                    extraRows.isNotEmpty() -> rowEntryRequester(resolvedRows.last())
+                    trendingEntryRequester != null -> trendingEntryRequester
+                    lastCwEntryRequester != null -> lastCwEntryRequester
+                    else -> rowEntryRequester(resolvedRows.last())
+                  }
 
                   // All Apps Header + Category Filter Pills
                   Row(
@@ -1270,6 +1410,7 @@ fun LauncherScreen(
       UniversalSearchDialog(
         query = state.searchQuery,
         selectedProvider = state.searchProvider,
+        mediaTypeFilter = state.searchMediaTypeFilter,
         matchingApps = state.searchMatchingApps,
         isJellyfinConfigured = state.settings.isJellyfinConfigured,
         isSearchingJellyfin = state.isSearchingJellyfin,
@@ -1284,6 +1425,8 @@ fun LauncherScreen(
         justWatchRegionCode = state.settings.activeJustWatchRegion.code,
         showRottenTomatoes = state.settings.justWatchShowRottenTomatoes,
         showAgeRating = state.settings.justWatchShowAgeRating,
+        artworkSource = StreamingArtworkSource.fromId(state.settings.streamingArtworkSource),
+        tmdbApiKey = state.settings.tmdbApiKey,
         openDetailsPopup = state.settings.searchOpenDetailsPopup,
         recentSearches = state.settings.recentSearches,
         externalSearchProviders = enabledExternalProviders,
@@ -1298,6 +1441,7 @@ fun LauncherScreen(
         onClearRecentSearches = onClearRecentSearches,
         onVoiceSearch = onVoiceSearch,
         onSelectProvider = onSelectSearchProvider,
+        onSelectMediaTypeFilter = onSelectSearchMediaTypeFilter,
         onLaunchApp = onLaunchApp,
         onOpenJellyfinItem = onOpenJellyfinSearchItem,
         onOpenStreamingOffer = onOpenStreamingOffer,
@@ -1358,6 +1502,8 @@ fun LauncherScreen(
         onToggleWeatherUnit = onToggleWeatherUnit,
         onSetWeatherIconStyle = onSetWeatherIconStyle,
         onToggleWeatherBackdrop = onToggleWeatherBackdrop,
+        onToggleWeatherAmbientMood = onToggleWeatherAmbientMood,
+        onToggleWeatherAmbientParticles = onToggleWeatherAmbientParticles,
         onRefreshWeather = onRefreshWeather,
         onOpenSelfAppInfo = { onOpenAppInfo("com.horizontv.launcher") },
         onToggleShowSearchBar = onToggleShowSearchBar,
@@ -1374,6 +1520,11 @@ fun LauncherScreen(
         onToggleJustWatchShowAgeRating = onToggleJustWatchShowAgeRating,
         onToggleShowAllAppsSection = onToggleShowAllAppsSection,
         onToggleShowContinueWatchingRow = onToggleShowContinueWatchingRow,
+        onToggleContinueWatchingHoverBackdrop = onToggleContinueWatchingHoverBackdrop,
+        onToggleSeparateContinueWatchingByType = onToggleSeparateContinueWatchingByType,
+        onToggleShowTrendingRow = onToggleShowTrendingRow,
+        onToggleShowSurpriseMeButton = onToggleShowSurpriseMeButton,
+        onSetStreamingArtworkSource = onSetStreamingArtworkSource,
         onSetSettingsAdvancedMode = onSetSettingsAdvancedMode,
         onToggleShowAddAppTile = onToggleShowAddAppTile,
         onToggleShowTileTitles = onToggleShowTileTitles,
@@ -1572,6 +1723,72 @@ fun LauncherScreen(
           onDismiss = onCloseEditFolderApps,
         )
       }
+    }
+
+    // Surprise Me / Movie Night Picker Dialog
+    if (state.isSurpriseMeOpen) {
+      val serverLabel = when {
+        state.settings.activeWallpaperProvider in setOf(MediaWallpaperProvider.JELLYFIN, MediaWallpaperProvider.PLEX, MediaWallpaperProvider.EMBY) &&
+          state.settings.isProviderConfigured(state.settings.activeWallpaperProvider) -> state.settings.activeWallpaperProvider.label
+        state.settings.isJellyfinConfigured -> MediaWallpaperProvider.JELLYFIN.label
+        state.settings.isPlexConfigured -> MediaWallpaperProvider.PLEX.label
+        state.settings.isEmbyConfigured -> MediaWallpaperProvider.EMBY.label
+        else -> null
+      }
+      SurpriseMeDialog(
+        pick = state.surprisePick,
+        isLoading = state.isLoadingSurprise,
+        error = state.surpriseError,
+        typeFilter = state.surpriseTypeFilter,
+        sourceFilter = state.surpriseSourceFilter,
+        serverLabel = serverLabel,
+        accent = accent,
+        onSelectFilter = onSelectSurpriseTypeFilter,
+        onSelectSource = onSelectSurpriseSourceFilter,
+        onSpinAgain = onSpinSurpriseMe,
+        onWatchNow = onWatchSurprisePick,
+        onDismiss = onCloseSurpriseMe,
+      )
+    }
+
+    // Trending Browser Modal (More Trending split into Movies & TV Shows)
+    if (state.isTrendingBrowserOpen) {
+      TrendingBrowserDialog(
+        regionCode = JustWatchRegion.fromCode(state.settings.justWatchRegion).code,
+        serviceCount = state.settings.justWatchServices.size,
+        activeTab = state.trendingBrowserTab,
+        movies = state.trendingBrowserMovies,
+        shows = state.trendingBrowserShows,
+        seasonalItems = state.trendingBrowserSeasonal,
+        hasMoreMovies = state.trendingBrowserHasMoreMovies,
+        hasMoreShows = state.trendingBrowserHasMoreShows,
+        hasMoreSeasonal = state.trendingBrowserHasMoreSeasonal,
+        isLoading = state.isLoadingTrendingBrowser,
+        accent = accent,
+        onSelectTab = onSelectTrendingBrowserTab,
+        onLoadMore = onLoadMoreTrendingBrowser,
+        onClickItem = onOpenTrendingDetails,
+        onDismiss = onCloseTrendingBrowser,
+      )
+    }
+
+    // Trending / Surprise Me JustWatch Title Details Dialog
+    val trendingDetails = state.trendingDetailsItem
+    if (trendingDetails != null) {
+      StreamingTitleDetailsDialog(
+        item = trendingDetails,
+        accent = accent,
+        isServiceFilterActive = state.settings.justWatchFilterServices,
+        showRottenTomatoes = state.settings.justWatchShowRottenTomatoes,
+        showAgeRating = state.settings.justWatchShowAgeRating,
+        artworkSource = StreamingArtworkSource.fromId(state.settings.streamingArtworkSource),
+        tmdbApiKey = state.settings.tmdbApiKey,
+        onOpenOffer = { offer ->
+          onCloseTrendingDetails()
+          onOpenStreamingOffer(offer)
+        },
+        onDismiss = onCloseTrendingDetails,
+      )
     }
 
     // Full-Screen Idle / Preview Screensaver Overlay

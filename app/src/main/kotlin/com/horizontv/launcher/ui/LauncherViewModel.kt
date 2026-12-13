@@ -57,7 +57,14 @@ import com.horizontv.launcher.model.RedditSort
 import com.horizontv.launcher.model.ReorderTarget
 import com.horizontv.launcher.model.ScreensaverMode
 import com.horizontv.launcher.model.SearchProviderFilter
+import com.horizontv.launcher.model.SeasonalTrending
+import com.horizontv.launcher.model.StreamingArtworkSource
 import com.horizontv.launcher.model.StreamingOffer
+import com.horizontv.launcher.model.StreamingSearchItem
+import com.horizontv.launcher.model.SurprisePick
+import com.horizontv.launcher.model.SurpriseSourceFilter
+import com.horizontv.launcher.model.SurpriseTypeFilter
+import com.horizontv.launcher.model.TrendingBrowserTab
 import com.horizontv.launcher.model.TvInputSource
 import com.horizontv.launcher.model.UpdateCheckSchedule
 import com.horizontv.launcher.model.WeatherForecastSize
@@ -133,6 +140,9 @@ class LauncherViewModel(
     }
     if (_uiState.value.settings.showContinueWatchingRow) {
       refreshContinueWatching()
+    }
+    if (_uiState.value.settings.showTrendingRow) {
+      refreshTrendingTitles()
     }
     refreshScreensaverPhotoCount()
     if (appUpdateDataSource != null) {
@@ -244,6 +254,7 @@ class LauncherViewModel(
   }
 
   fun onAppFocused(app: AppInfo?) {
+    clearContinueWatchingHoverBackdrop()
     _uiState.update { it.copy(focusedApp = app) }
   }
 
@@ -1335,6 +1346,9 @@ class LauncherViewModel(
     if (_uiState.value.settings.showContinueWatchingRow) {
       refreshContinueWatching()
     }
+    if (_uiState.value.settings.showTrendingRow) {
+      refreshTrendingTitles()
+    }
   }
 
   fun setWeatherIconStyle(styleId: String) {
@@ -1343,6 +1357,14 @@ class LauncherViewModel(
 
   fun toggleWeatherBackdrop() {
     updateSettings { it.copy(weatherShowBackdrop = !it.weatherShowBackdrop) }
+  }
+
+  fun toggleWeatherAmbientMood() {
+    updateSettings { it.copy(weatherAmbientMood = !it.weatherAmbientMood) }
+  }
+
+  fun toggleWeatherAmbientParticles() {
+    updateSettings { it.copy(weatherAmbientParticles = !it.weatherAmbientParticles) }
   }
 
   fun refreshWeather() {
@@ -1569,11 +1591,18 @@ class LauncherViewModel(
           )
         }
         delay(350L)
+        val typeFilter = _uiState.value.searchMediaTypeFilter
+        val objectTypes = when (typeFilter) {
+          SurpriseTypeFilter.ANY -> emptyList()
+          SurpriseTypeFilter.MOVIES -> listOf("MOVIE")
+          SurpriseTypeFilter.SHOWS -> listOf("SHOW")
+        }
         val res = streamingSearchDataSource.searchTitlesPage(
           query = trimmed,
           countryCode = s.activeJustWatchRegion.code,
           limit = 8,
           afterCursor = null,
+          objectTypes = objectTypes,
         )
         res.fold(
           onSuccess = { page ->
@@ -1625,12 +1654,26 @@ class LauncherViewModel(
     }
   }
 
+  fun selectSearchMediaTypeFilter(filter: SurpriseTypeFilter) {
+    if (_uiState.value.searchMediaTypeFilter == filter) return
+    _uiState.update { it.copy(searchMediaTypeFilter = filter) }
+    val q = _uiState.value.searchQuery
+    if (q.trim().length >= 2) {
+      updateSearchQuery(q)
+    }
+  }
+
   fun loadMoreStreamingResults() {
     val current = _uiState.value
     val trimmed = current.searchQuery.trim()
     val cursor = current.streamingNextCursor
     if (trimmed.length < 2 || cursor.isNullOrBlank() || current.isSearchingStreaming || current.isLoadingMoreStreaming) {
       return
+    }
+    val objectTypes = when (current.searchMediaTypeFilter) {
+      SurpriseTypeFilter.ANY -> emptyList()
+      SurpriseTypeFilter.MOVIES -> listOf("MOVIE")
+      SurpriseTypeFilter.SHOWS -> listOf("SHOW")
     }
     viewModelScope.launch {
       _uiState.update { it.copy(isLoadingMoreStreaming = true) }
@@ -1639,6 +1682,7 @@ class LauncherViewModel(
         countryCode = _uiState.value.settings.activeJustWatchRegion.code,
         limit = 8,
         afterCursor = cursor,
+        objectTypes = objectTypes,
       )
       res.fold(
         onSuccess = { page ->
@@ -1980,6 +2024,8 @@ class LauncherViewModel(
   }
 
   private var continueWatchingJob: Job? = null
+  private var continueWatchingHoverJob: Job? = null
+  private val continueWatchingHoverCache = LinkedHashMap<String, JellyfinSlide>(16, 0.75f, true)
 
   fun toggleShowContinueWatchingRow() {
     val next = !_uiState.value.settings.showContinueWatchingRow
@@ -1988,7 +2034,593 @@ class LauncherViewModel(
       refreshContinueWatching()
     } else {
       continueWatchingJob?.cancel()
+      clearContinueWatchingHoverBackdrop()
       _uiState.update { it.copy(continueWatchingItems = emptyList()) }
+    }
+  }
+
+  fun toggleContinueWatchingHoverBackdrop() {
+    val next = !_uiState.value.settings.continueWatchingHoverBackdrop
+    updateSettings { it.copy(continueWatchingHoverBackdrop = next) }
+    if (!next) {
+      clearContinueWatchingHoverBackdrop()
+    }
+  }
+
+  fun toggleSeparateContinueWatchingByType() {
+    updateSettings {
+      it.copy(separateContinueWatchingByType = !it.separateContinueWatchingByType)
+    }
+  }
+
+  private var trendingJob: Job? = null
+
+  fun toggleShowTrendingRow() {
+    val next = !_uiState.value.settings.showTrendingRow
+    updateSettings { it.copy(showTrendingRow = next) }
+    if (next) {
+      refreshTrendingTitles()
+    } else {
+      trendingJob?.cancel()
+      _uiState.update { it.copy(trendingItems = emptyList(), isLoadingTrending = false) }
+    }
+  }
+
+  private fun filterServiceItems(
+    items: List<StreamingSearchItem>,
+    s: LauncherSettings,
+  ): List<StreamingSearchItem> {
+    val activePresets = JustWatchServicePreset.entries.filter { it.id in s.justWatchServices }
+    return items.mapNotNull { item ->
+      val filteredOffers = item.offers.filter { offer ->
+        val matchesMonetization = s.justWatchIncludeRentBuy || offer.isIncluded
+        val matchesService = activePresets.isEmpty() || activePresets.any { preset -> preset.matches(offer) }
+        matchesMonetization && matchesService
+      }
+      if (filteredOffers.isEmpty()) null else item.copy(offers = filteredOffers)
+    }
+  }
+
+  fun refreshTrendingTitles() {
+    val s = _uiState.value.settings
+    if (!s.showTrendingRow) return
+    val shortNames = JustWatchServicePreset.entries
+      .filter { it.id in s.justWatchServices }
+      .flatMap { it.shortNames }
+      .distinct()
+    trendingJob?.cancel()
+    _uiState.update { it.copy(isLoadingTrending = true) }
+    trendingJob = viewModelScope.launch {
+      val rawItems = streamingSearchDataSource.fetchTrendingTitles(
+        countryCode = s.justWatchRegion,
+        packageShortNames = shortNames,
+        limit = 20,
+      ).getOrDefault(emptyList())
+      val items = filterServiceItems(rawItems, s).take(14)
+      _uiState.update { it.copy(trendingItems = items, isLoadingTrending = false) }
+      // Hydrate posters concurrently
+      val hydrated = items.map { item ->
+        async {
+          val bmp = item.posterUrl?.let { streamingSearchDataSource.downloadPoster(it) }
+          item.copy(poster = bmp)
+        }
+      }.map { it.await() }
+      _uiState.update { it.copy(trendingItems = hydrated) }
+    }
+  }
+
+  fun openTrendingDetails(item: StreamingSearchItem) {
+    _uiState.update { it.copy(trendingDetailsItem = item) }
+  }
+
+  fun closeTrendingDetails() {
+    _uiState.update { it.copy(trendingDetailsItem = null) }
+  }
+
+  private var trendingBrowserJob: Job? = null
+  private var trendingMoviesCursor: String? = null
+  private var trendingShowsCursor: String? = null
+  private var trendingSeasonalCursor: String? = null
+
+  fun openTrendingBrowser() {
+    val alreadyLoaded = _uiState.value.trendingBrowserMovies.isNotEmpty() || _uiState.value.trendingBrowserShows.isNotEmpty()
+    _uiState.update { it.copy(isTrendingBrowserOpen = true) }
+    if (!alreadyLoaded) {
+      loadTrendingBrowserInitial()
+    }
+  }
+
+  fun closeTrendingBrowser() {
+    trendingBrowserJob?.cancel()
+    _uiState.update { it.copy(isTrendingBrowserOpen = false) }
+  }
+
+  fun selectTrendingBrowserTab(tab: TrendingBrowserTab) {
+    _uiState.update { it.copy(trendingBrowserTab = tab) }
+  }
+
+  private fun loadTrendingBrowserInitial() {
+    val s = _uiState.value.settings
+    val shortNames = JustWatchServicePreset.entries
+      .filter { it.id in s.justWatchServices }
+      .flatMap { it.shortNames }
+      .distinct()
+    val seasonal = SeasonalTrending.current()
+    trendingBrowserJob?.cancel()
+    trendingMoviesCursor = null
+    trendingShowsCursor = null
+    trendingSeasonalCursor = null
+    _uiState.update { it.copy(isLoadingTrendingBrowser = true) }
+    trendingBrowserJob = viewModelScope.launch {
+      val moviesDef = async {
+        streamingSearchDataSource.fetchTrendingTitlesPage(
+          countryCode = s.justWatchRegion,
+          packageShortNames = shortNames,
+          objectTypes = listOf("MOVIE"),
+          limit = 20,
+          afterCursor = null,
+        ).getOrNull()
+      }
+      val showsDef = async {
+        streamingSearchDataSource.fetchTrendingTitlesPage(
+          countryCode = s.justWatchRegion,
+          packageShortNames = shortNames,
+          objectTypes = listOf("SHOW"),
+          limit = 20,
+          afterCursor = null,
+        ).getOrNull()
+      }
+      val seasonalDef = seasonal?.let { theme ->
+        async {
+          streamingSearchDataSource.fetchTrendingTitlesPage(
+            countryCode = s.justWatchRegion,
+            packageShortNames = shortNames,
+            searchQuery = theme.searchQuery,
+            limit = 20,
+            afterCursor = null,
+          ).getOrNull()
+        }
+      }
+      val moviesPage = moviesDef.await()
+      val showsPage = showsDef.await()
+      val seasonalPage = seasonalDef?.await()
+      trendingMoviesCursor = moviesPage?.endCursor
+      trendingShowsCursor = showsPage?.endCursor
+      trendingSeasonalCursor = seasonalPage?.endCursor
+
+      val rawMovies = filterServiceItems(moviesPage?.items.orEmpty(), s)
+      val rawShows = filterServiceItems(showsPage?.items.orEmpty(), s)
+      val rawSeasonal = filterServiceItems(seasonalPage?.items.orEmpty(), s)
+      _uiState.update {
+        it.copy(
+          trendingBrowserMovies = rawMovies,
+          trendingBrowserShows = rawShows,
+          trendingBrowserSeasonal = rawSeasonal,
+          trendingBrowserHasMoreMovies = moviesPage?.hasNextPage == true && !moviesPage.endCursor.isNullOrBlank(),
+          trendingBrowserHasMoreShows = showsPage?.hasNextPage == true && !showsPage.endCursor.isNullOrBlank(),
+          trendingBrowserHasMoreSeasonal = seasonalPage?.hasNextPage == true && !seasonalPage.endCursor.isNullOrBlank(),
+          isLoadingTrendingBrowser = false,
+        )
+      }
+
+      // Hydrate posters concurrently
+      val hydratedMoviesDef = async {
+        rawMovies.map { item ->
+          async {
+            val bmp = item.posterUrl?.let { streamingSearchDataSource.downloadPoster(it) }
+            item.copy(poster = bmp)
+          }
+        }.map { it.await() }
+      }
+      val hydratedShowsDef = async {
+        rawShows.map { item ->
+          async {
+            val bmp = item.posterUrl?.let { streamingSearchDataSource.downloadPoster(it) }
+            item.copy(poster = bmp)
+          }
+        }.map { it.await() }
+      }
+      val hydratedSeasonalDef = async {
+        rawSeasonal.map { item ->
+          async {
+            val bmp = item.posterUrl?.let { streamingSearchDataSource.downloadPoster(it) }
+            item.copy(poster = bmp)
+          }
+        }.map { it.await() }
+      }
+      val hydratedMovies = hydratedMoviesDef.await()
+      val hydratedShows = hydratedShowsDef.await()
+      val hydratedSeasonal = hydratedSeasonalDef.await()
+      _uiState.update {
+        it.copy(
+          trendingBrowserMovies = hydratedMovies,
+          trendingBrowserShows = hydratedShows,
+          trendingBrowserSeasonal = hydratedSeasonal,
+        )
+      }
+    }
+  }
+
+  fun loadMoreTrendingBrowser() {
+    val st = _uiState.value
+    if (st.isLoadingTrendingBrowser) return
+    val tab = st.trendingBrowserTab
+    val seasonal = SeasonalTrending.current()
+    val cursor = when (tab) {
+      TrendingBrowserTab.MOVIES -> trendingMoviesCursor
+      TrendingBrowserTab.SHOWS -> trendingShowsCursor
+      TrendingBrowserTab.SEASONAL -> trendingSeasonalCursor
+    }
+    if (cursor.isNullOrBlank()) return
+
+    val s = st.settings
+    val shortNames = JustWatchServicePreset.entries
+      .filter { it.id in s.justWatchServices }
+      .flatMap { it.shortNames }
+      .distinct()
+
+    _uiState.update { it.copy(isLoadingTrendingBrowser = true) }
+    trendingBrowserJob = viewModelScope.launch {
+      val page = streamingSearchDataSource.fetchTrendingTitlesPage(
+        countryCode = s.justWatchRegion,
+        packageShortNames = shortNames,
+        objectTypes = when (tab) {
+          TrendingBrowserTab.MOVIES -> listOf("MOVIE")
+          TrendingBrowserTab.SHOWS -> listOf("SHOW")
+          TrendingBrowserTab.SEASONAL -> emptyList()
+        },
+        searchQuery = if (tab == TrendingBrowserTab.SEASONAL) seasonal?.searchQuery else null,
+        limit = 28,
+        afterCursor = cursor,
+      ).getOrNull()
+
+      if (page == null) {
+        _uiState.update { it.copy(isLoadingTrendingBrowser = false) }
+        return@launch
+      }
+
+      when (tab) {
+        TrendingBrowserTab.MOVIES -> trendingMoviesCursor = page.endCursor
+        TrendingBrowserTab.SHOWS -> trendingShowsCursor = page.endCursor
+        TrendingBrowserTab.SEASONAL -> trendingSeasonalCursor = page.endCursor
+      }
+
+      val existingList = when (tab) {
+        TrendingBrowserTab.MOVIES -> _uiState.value.trendingBrowserMovies
+        TrendingBrowserTab.SHOWS -> _uiState.value.trendingBrowserShows
+        TrendingBrowserTab.SEASONAL -> _uiState.value.trendingBrowserSeasonal
+      }
+      val existingIds = existingList.map { it.id }.toSet()
+      val fresh = filterServiceItems(page.items, s).filter { it.id !in existingIds }
+      val hydrated = fresh.map { item ->
+        async {
+          val bmp = item.posterUrl?.let { streamingSearchDataSource.downloadPoster(it) }
+          item.copy(poster = bmp)
+        }
+      }.map { it.await() }
+
+      _uiState.update { cur ->
+        when (tab) {
+          TrendingBrowserTab.MOVIES -> cur.copy(
+            trendingBrowserMovies = cur.trendingBrowserMovies + hydrated,
+            trendingBrowserHasMoreMovies = page.hasNextPage && !page.endCursor.isNullOrBlank(),
+            isLoadingTrendingBrowser = false,
+          )
+          TrendingBrowserTab.SHOWS -> cur.copy(
+            trendingBrowserShows = cur.trendingBrowserShows + hydrated,
+            trendingBrowserHasMoreShows = page.hasNextPage && !page.endCursor.isNullOrBlank(),
+            isLoadingTrendingBrowser = false,
+          )
+          TrendingBrowserTab.SEASONAL -> cur.copy(
+            trendingBrowserSeasonal = cur.trendingBrowserSeasonal + hydrated,
+            trendingBrowserHasMoreSeasonal = page.hasNextPage && !page.endCursor.isNullOrBlank(),
+            isLoadingTrendingBrowser = false,
+          )
+        }
+      }
+    }
+  }
+
+  private var surpriseJob: Job? = null
+  private var surprisePool: List<SurprisePick> = emptyList()
+  private var surprisePoolIndex: Int = 0
+  private var surprisePoolFilter: SurpriseTypeFilter? = null
+  private var surprisePoolSource: SurpriseSourceFilter? = null
+
+  fun toggleShowSurpriseMeButton() {
+    updateSettings { it.copy(showSurpriseMeButton = !it.showSurpriseMeButton) }
+  }
+
+  fun setStreamingArtworkSource(sourceId: String) {
+    val resolved = StreamingArtworkSource.fromId(sourceId)
+    updateSettings { it.copy(streamingArtworkSource = resolved.id) }
+    showStatus("Streaming artwork source set to ${resolved.label}")
+  }
+
+  fun openSurpriseMe() {
+    _uiState.update {
+      it.copy(
+        isSurpriseMeOpen = true,
+        surpriseError = null,
+      )
+    }
+    spinSurpriseMe(forceRefetch = surprisePool.isEmpty())
+  }
+
+  fun closeSurpriseMe() {
+    surpriseJob?.cancel()
+    _uiState.update { it.copy(isSurpriseMeOpen = false) }
+  }
+
+  fun selectSurpriseTypeFilter(filter: SurpriseTypeFilter) {
+    if (_uiState.value.surpriseTypeFilter == filter) return
+    _uiState.update { it.copy(surpriseTypeFilter = filter) }
+    spinSurpriseMe(forceRefetch = true)
+  }
+
+  fun selectSurpriseSourceFilter(source: SurpriseSourceFilter) {
+    if (_uiState.value.surpriseSourceFilter == source) return
+    _uiState.update { it.copy(surpriseSourceFilter = source) }
+    spinSurpriseMe(forceRefetch = true)
+  }
+
+  fun spinSurpriseMe(forceRefetch: Boolean = false) {
+    val s = _uiState.value.settings
+    val filter = _uiState.value.surpriseTypeFilter
+    val source = _uiState.value.surpriseSourceFilter
+    surpriseJob?.cancel()
+
+    val canUseCachedPool = !forceRefetch &&
+      surprisePoolFilter == filter &&
+      surprisePoolSource == source &&
+      surprisePool.isNotEmpty() &&
+      surprisePoolIndex < surprisePool.size
+
+    if (canUseCachedPool) {
+      val nextPick = surprisePool[surprisePoolIndex++]
+      hydrateAndShowSurprisePick(nextPick)
+      return
+    }
+
+    _uiState.update { it.copy(isLoadingSurprise = true, surpriseError = null) }
+    surpriseJob = viewModelScope.launch {
+      val serverProvider = when {
+        s.activeWallpaperProvider in setOf(MediaWallpaperProvider.JELLYFIN, MediaWallpaperProvider.PLEX, MediaWallpaperProvider.EMBY) &&
+          s.isProviderConfigured(s.activeWallpaperProvider) -> s.activeWallpaperProvider
+        s.isJellyfinConfigured -> MediaWallpaperProvider.JELLYFIN
+        s.isPlexConfigured -> MediaWallpaperProvider.PLEX
+        s.isEmbyConfigured -> MediaWallpaperProvider.EMBY
+        else -> null
+      }
+
+      val wantServer = serverProvider != null && (source == SurpriseSourceFilter.SERVER || source == SurpriseSourceFilter.ALL)
+      val wantServices = source == SurpriseSourceFilter.SERVICES || source == SurpriseSourceFilter.ALL || serverProvider == null
+
+      val serverDef = if (wantServer && serverProvider != null) {
+        async<List<SurprisePick>> {
+          dataSourceFor(serverProvider).fetchRandomUnwatched(
+            serverUrl = s.serverUrlFor(serverProvider),
+            token = s.tokenFor(serverProvider),
+            userId = s.userIdFor(serverProvider),
+            provider = serverProvider,
+            typeFilter = filter,
+            limit = 14,
+          ).getOrDefault(emptyList())
+        }
+      } else {
+        null
+      }
+
+      val servicesDef = if (wantServices) {
+        async<List<SurprisePick>> {
+          val shortNames = JustWatchServicePreset.entries
+            .filter { it.id in s.justWatchServices }
+            .flatMap { it.shortNames }
+            .distinct()
+          val objectTypes = when (filter) {
+            SurpriseTypeFilter.ANY -> emptyList()
+            SurpriseTypeFilter.MOVIES -> listOf("MOVIE")
+            SurpriseTypeFilter.SHOWS -> listOf("SHOW")
+          }
+          val rawServiceItems = streamingSearchDataSource.fetchTrendingTitlesPage(
+            countryCode = s.justWatchRegion,
+            packageShortNames = shortNames,
+            objectTypes = objectTypes,
+            limit = 30,
+            afterCursor = null,
+          ).getOrNull()?.items.orEmpty()
+          filterServiceItems(rawServiceItems, s)
+            .shuffled()
+            .map { item ->
+              val metahubBackdrop = item.imdbId?.let { "https://images.metahub.space/background/medium/$it/img" }
+              val metahubLogo = item.imdbId?.let { "https://images.metahub.space/logo/medium/$it/img" }
+              SurprisePick(
+                itemId = item.id,
+                provider = null,
+                title = item.title,
+                isShow = item.objectType.equals("SHOW", ignoreCase = true),
+                year = item.year,
+                runtimeMinutes = item.runtimeMinutes,
+                rating = item.imdbScore,
+                ageRating = item.ageCertification,
+                genres = item.genres,
+                overview = item.shortDescription,
+                backdropUrl = item.backdropUrl ?: metahubBackdrop,
+                logoUrl = metahubLogo,
+                streamingItem = item,
+              )
+            }
+        }
+      } else {
+        null
+      }
+
+      val serverPicks = serverDef?.await().orEmpty()
+      val servicePicks = servicesDef?.await().orEmpty()
+      val fetched = (serverPicks + servicePicks).shuffled()
+
+      if (fetched.isEmpty()) {
+        _uiState.update {
+          it.copy(
+            isLoadingSurprise = false,
+            surprisePick = null,
+            surpriseError = "No titles found — try switching source or filter.",
+          )
+        }
+        return@launch
+      }
+
+      surprisePool = fetched
+      surprisePoolFilter = filter
+      surprisePoolSource = source
+      surprisePoolIndex = 1
+      hydrateAndShowSurprisePick(fetched.first())
+    }
+  }
+
+  private fun hydrateAndShowSurprisePick(pick: SurprisePick) {
+    val s = _uiState.value.settings
+    _uiState.update { it.copy(isLoadingSurprise = false, surprisePick = pick, surpriseError = null) }
+    surpriseJob = viewModelScope.launch {
+      val backdropDeferred = async {
+        val url = pick.backdropUrl ?: return@async null
+        if (pick.provider != null) {
+          dataSourceFor(pick.provider).downloadBackdropImage(url, s.tokenFor(pick.provider))
+        } else {
+          streamingSearchDataSource.downloadBackdrop(url)
+        }
+      }
+      val posterDeferred = pick.streamingItem?.posterUrl?.let { pUrl ->
+        async { streamingSearchDataSource.downloadPoster(pUrl) }
+      }
+      val logoDeferred = async {
+        if (pick.provider != null) {
+          val lUrl = pick.logoUrl ?: return@async null
+          dataSourceFor(pick.provider).downloadLogoImage(lUrl, s.tokenFor(pick.provider))
+        } else {
+          val artSource = StreamingArtworkSource.fromId(s.streamingArtworkSource)
+          val item = pick.streamingItem
+          val tmdbLogoUrl = if (artSource == StreamingArtworkSource.TMDB &&
+            s.tmdbApiKey.isNotBlank() &&
+            !item?.tmdbId.isNullOrBlank()
+          ) {
+            streamingSearchDataSource.fetchTmdbLogoUrl(
+              tmdbId = item!!.tmdbId!!,
+              isShow = pick.isShow,
+              apiKey = s.tmdbApiKey,
+            )
+          } else {
+            null
+          }
+          val resolvedUrl = tmdbLogoUrl ?: pick.logoUrl
+          resolvedUrl?.let { streamingSearchDataSource.downloadClearLogo(it) }
+        }
+      }
+      val img = backdropDeferred.await()
+      val posterImg = posterDeferred?.await()
+      val logo = logoDeferred.await()
+      if (isActive && _uiState.value.surprisePick?.itemId == pick.itemId) {
+        _uiState.update {
+          it.copy(
+            surprisePick = pick.copy(
+              backdropImage = img,
+              logoImage = logo,
+              streamingItem = pick.streamingItem?.copy(poster = posterImg ?: pick.streamingItem.poster),
+            ),
+          )
+        }
+      }
+    }
+  }
+
+  fun watchSurprisePick(pick: SurprisePick) {
+    closeSurpriseMe()
+    when (pick.provider) {
+      MediaWallpaperProvider.JELLYFIN -> {
+        val launched = appDataSource.openJellyfinItem(
+          serverUrl = _uiState.value.settings.jellyfinServerUrl,
+          itemId = pick.itemId,
+        )
+        if (!launched) showStatus("Jellyfin TV app is not installed")
+      }
+      MediaWallpaperProvider.PLEX -> {
+        val plex = _uiState.value.allApps.firstOrNull { it.packageName.contains("plex", ignoreCase = true) }
+        if (plex != null) appDataSource.launchApp(plex) else showStatus("Plex app is not installed")
+      }
+      MediaWallpaperProvider.EMBY -> {
+        val emby = _uiState.value.allApps.firstOrNull { it.packageName.contains("emby", ignoreCase = true) }
+        if (emby != null) appDataSource.launchApp(emby) else showStatus("Emby app is not installed")
+      }
+      null -> {
+        val item = pick.streamingItem
+        if (item != null) {
+          if (item.offers.size == 1) {
+            openStreamingOffer(item.offers.first())
+          } else {
+            openTrendingDetails(item)
+          }
+        }
+      }
+      else -> Unit
+    }
+  }
+
+  fun onContinueWatchingFocused(item: ContinueWatchingItem) {
+    val s = _uiState.value.settings
+    if (!s.continueWatchingHoverBackdrop) return
+    val url = item.backdropUrl ?: item.imageUrl ?: return
+    val cacheKey = "${item.provider.id}:${item.itemId}"
+    continueWatchingHoverJob?.cancel()
+
+    val cached = synchronized(continueWatchingHoverCache) { continueWatchingHoverCache[cacheKey] }
+    if (cached != null) {
+      if (_uiState.value.continueWatchingHoverSlide !== cached) {
+        _uiState.update { it.copy(continueWatchingHoverSlide = cached) }
+      }
+      return
+    }
+
+    val token = s.tokenFor(item.provider)
+    val client = dataSourceFor(item.provider)
+    continueWatchingHoverJob = viewModelScope.launch {
+      // Short debounce so rapid left/right D-pad scrolling doesn't spam full-res downloads
+      delay(220L)
+      if (!_uiState.value.settings.continueWatchingHoverBackdrop) return@launch
+      val backdropDeferred = async { client.downloadBackdropImage(url, token) }
+      val logoDeferred = item.logoUrl?.let { lUrl ->
+        async { client.downloadLogoImage(lUrl, token) }
+      }
+      val img = backdropDeferred.await() ?: return@launch
+      val logo = logoDeferred?.await()
+      val slide = JellyfinSlide(
+        backdrop = JellyfinBackdrop(
+          itemId = item.itemId,
+          title = item.title,
+          year = null,
+          imageUrl = url,
+          logoUrl = item.logoUrl,
+        ),
+        image = img,
+        logoImage = logo,
+      )
+      synchronized(continueWatchingHoverCache) {
+        continueWatchingHoverCache[cacheKey] = slide
+        while (continueWatchingHoverCache.size > 12) {
+          val eldestKey = continueWatchingHoverCache.entries.firstOrNull()?.key ?: break
+          continueWatchingHoverCache.remove(eldestKey)
+        }
+      }
+      if (isActive && _uiState.value.settings.continueWatchingHoverBackdrop) {
+        _uiState.update { it.copy(continueWatchingHoverSlide = slide) }
+      }
+    }
+  }
+
+  fun clearContinueWatchingHoverBackdrop() {
+    continueWatchingHoverJob?.cancel()
+    continueWatchingHoverJob = null
+    if (_uiState.value.continueWatchingHoverSlide != null) {
+      _uiState.update { it.copy(continueWatchingHoverSlide = null) }
     }
   }
 
@@ -2018,7 +2650,7 @@ class LauncherViewModel(
         token = token,
         userId = userId,
         provider = provider,
-        limit = 12,
+        limit = 16,
       ).getOrDefault(emptyList())
       _uiState.update { it.copy(continueWatchingItems = items) }
       // Load 16:9 thumbnails concurrently
@@ -2681,6 +3313,8 @@ class LauncherViewModel(
   fun toggleJustWatchIncludeRentBuy() {
     val next = !_uiState.value.settings.justWatchIncludeRentBuy
     updateSettings { it.copy(justWatchIncludeRentBuy = next) }
+    surprisePool = emptyList()
+    if (_uiState.value.settings.showTrendingRow) refreshTrendingTitles()
     showStatus(if (next) "Rent & Buy offers included" else "Only showing subscription & free offers")
   }
 

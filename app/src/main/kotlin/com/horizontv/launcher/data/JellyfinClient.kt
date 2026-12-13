@@ -9,6 +9,8 @@ import com.horizontv.launcher.model.JellyfinLibrary
 import com.horizontv.launcher.model.JellyfinMediaType
 import com.horizontv.launcher.model.JellyfinSearchItem
 import com.horizontv.launcher.model.MediaWallpaperProvider
+import com.horizontv.launcher.model.SurprisePick
+import com.horizontv.launcher.model.SurpriseTypeFilter
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -84,6 +86,15 @@ interface JellyfinDataSource {
     provider: MediaWallpaperProvider = MediaWallpaperProvider.JELLYFIN,
     limit: Int = 12,
   ): Result<List<ContinueWatchingItem>> = Result.success(emptyList())
+
+  suspend fun fetchRandomUnwatched(
+    serverUrl: String,
+    token: String,
+    userId: String,
+    provider: MediaWallpaperProvider = MediaWallpaperProvider.JELLYFIN,
+    typeFilter: SurpriseTypeFilter = SurpriseTypeFilter.ANY,
+    limit: Int = 12,
+  ): Result<List<SurprisePick>> = Result.success(emptyList())
 }
 
 class JellyfinClient : JellyfinDataSource {
@@ -143,13 +154,14 @@ class JellyfinClient : JellyfinDataSource {
             else -> ""
           }
 
+          val seriesId = obj.optString("SeriesId", "").trim()
+          val hasBackdrop = (obj.optJSONArray("BackdropImageTags")?.length() ?: 0) > 0
+          val parentBackdropId = obj.optString("ParentBackdropItemId", "").trim()
+          val imageTags = obj.optJSONObject("ImageTags")
           val imageUrl = buildString {
-            val seriesId = obj.optString("SeriesId", "").trim()
-            val hasBackdrop = (obj.optJSONArray("BackdropImageTags")?.length() ?: 0) > 0
-            val parentBackdropId = obj.optString("ParentBackdropItemId", "").trim()
             when {
               hasBackdrop -> append("$baseUrl/Items/$id/Images/Backdrop/0?fillWidth=560&quality=82")
-              obj.optJSONObject("ImageTags")?.has("Thumb") == true ->
+              imageTags?.has("Thumb") == true ->
                 append("$baseUrl/Items/$id/Images/Thumb?fillWidth=560&quality=82")
               parentBackdropId.isNotEmpty() ->
                 append("$baseUrl/Items/$parentBackdropId/Images/Backdrop/0?fillWidth=560&quality=82")
@@ -158,6 +170,19 @@ class JellyfinClient : JellyfinDataSource {
               else ->
                 append("$baseUrl/Items/$id/Images/Primary?fillWidth=560&quality=82")
             }
+          }
+          val backdropUrl = when {
+            hasBackdrop -> "$baseUrl/Items/$id/Images/Backdrop/0?maxWidth=1920&quality=88"
+            parentBackdropId.isNotEmpty() -> "$baseUrl/Items/$parentBackdropId/Images/Backdrop/0?maxWidth=1920&quality=88"
+            seriesId.isNotEmpty() -> "$baseUrl/Items/$seriesId/Images/Backdrop/0?maxWidth=1920&quality=88"
+            else -> imageUrl
+          }
+          val parentLogoId = obj.optString("ParentLogoItemId", "").trim()
+          val logoUrl = when {
+            imageTags?.has("Logo") == true -> "$baseUrl/Items/$id/Images/Logo?maxWidth=720&quality=90"
+            parentLogoId.isNotEmpty() -> "$baseUrl/Items/$parentLogoId/Images/Logo?maxWidth=720&quality=90"
+            seriesId.isNotEmpty() -> "$baseUrl/Items/$seriesId/Images/Logo?maxWidth=720&quality=90"
+            else -> null
           }
 
           val title = if (isEpisode && seriesName.isNotEmpty()) seriesName else name
@@ -177,6 +202,9 @@ class JellyfinClient : JellyfinDataSource {
             remainingLabel = remLabel,
             progress = pct,
             imageUrl = imageUrl,
+            backdropUrl = backdropUrl,
+            logoUrl = logoUrl,
+            isEpisode = isEpisode,
           )
         }
       }
@@ -193,6 +221,94 @@ class JellyfinClient : JellyfinDataSource {
       parseItems(fetchJson(resumeUrl), isNextUp = false)
       parseItems(fetchJson(nextUpUrl), isNextUp = true)
       seen.values.toList()
+    }
+  }
+
+  override suspend fun fetchRandomUnwatched(
+    serverUrl: String,
+    token: String,
+    userId: String,
+    provider: MediaWallpaperProvider,
+    typeFilter: SurpriseTypeFilter,
+    limit: Int,
+  ): Result<List<SurprisePick>> = withContext(Dispatchers.IO) {
+    runCatching {
+      val baseUrl = normalizeUrl(serverUrl)
+      if (baseUrl.isEmpty() || token.isBlank()) return@runCatching emptyList()
+      val resolvedUserId = userId.ifBlank { fetchFirstUserId(baseUrl, token).orEmpty() }
+      if (resolvedUserId.isBlank()) return@runCatching emptyList()
+
+      val includeTypes = when (typeFilter) {
+        SurpriseTypeFilter.ANY -> "Movie,Series"
+        SurpriseTypeFilter.MOVIES -> "Movie"
+        SurpriseTypeFilter.SHOWS -> "Series"
+      }
+      val url = "$baseUrl/Users/$resolvedUserId/Items" +
+        "?IncludeItemTypes=$includeTypes&Recursive=true&IsPlayed=false&SortBy=Random&Limit=$limit" +
+        "&Fields=Overview,Genres,CommunityRating,OfficialRating,RunTimeTicks,ProductionYear,BackdropImageTags,ImageTags"
+
+      val conn = openConnection(url, token)
+      val raw = try {
+        if (conn.responseCode in 200..299) readResponseText(conn) else ""
+      } finally {
+        conn.disconnect()
+      }
+      if (raw.isBlank()) return@runCatching emptyList()
+
+      val arr = JSONObject(raw).optJSONArray("Items") ?: return@runCatching emptyList()
+      buildList {
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val id = obj.optString("Id", "").trim()
+          val name = obj.optString("Name", "").trim()
+          if (id.isEmpty() || name.isEmpty()) continue
+          val type = obj.optString("Type", "Movie")
+          val isShow = type.equals("Series", ignoreCase = true)
+          val year = obj.optInt("ProductionYear", 0).takeIf { it > 1800 }
+          val runtimeTicks = obj.optLong("RunTimeTicks", 0L)
+          val runtimeMin = if (runtimeTicks > 0L) (runtimeTicks / 600_000_000L).toInt().takeIf { it > 0 } else null
+          val rating = obj.optDouble("CommunityRating", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }?.toFloat()
+          val ageRating = obj.optString("OfficialRating", "").trim().ifEmpty { null }
+          val overview = obj.optString("Overview", "").trim().replace(Regex("\\s+"), " ").ifEmpty { null }
+          val genresArr = obj.optJSONArray("Genres")
+          val genres = buildList {
+            if (genresArr != null) {
+              for (g in 0 until minOf(genresArr.length(), 3)) {
+                val gName = genresArr.optString(g, "").trim()
+                if (gName.isNotEmpty()) add(gName)
+              }
+            }
+          }
+          val hasBackdrop = (obj.optJSONArray("BackdropImageTags")?.length() ?: 0) > 0
+          val imageTags = obj.optJSONObject("ImageTags")
+          val backdropUrl = if (hasBackdrop) {
+            "$baseUrl/Items/$id/Images/Backdrop/0?maxWidth=1920&quality=88"
+          } else {
+            null
+          }
+          val logoUrl = if (imageTags?.has("Logo") == true) {
+            "$baseUrl/Items/$id/Images/Logo?maxWidth=720&quality=90"
+          } else {
+            null
+          }
+          add(
+            SurprisePick(
+              itemId = id,
+              provider = provider,
+              title = name,
+              isShow = isShow,
+              year = year,
+              runtimeMinutes = runtimeMin,
+              rating = rating,
+              ageRating = ageRating,
+              genres = genres,
+              overview = overview,
+              backdropUrl = backdropUrl,
+              logoUrl = logoUrl,
+            ),
+          )
+        }
+      }
     }
   }
 

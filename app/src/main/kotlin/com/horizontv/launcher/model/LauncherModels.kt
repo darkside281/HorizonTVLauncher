@@ -221,6 +221,9 @@ data class StreamingSearchItem(
   val tomatoMeter: Int? = null,
   val certifiedFresh: Boolean = false,
   val posterUrl: String? = null,
+  val backdropUrl: String? = null,
+  val imdbId: String? = null,
+  val tmdbId: String? = null,
   val poster: ImageBitmap? = null,
   val offers: List<StreamingOffer> = emptyList(),
 ) {
@@ -354,7 +357,87 @@ data class ContinueWatchingItem(
   val remainingLabel: String,
   val progress: Float,
   val imageUrl: String?,
+  val backdropUrl: String? = null,
+  val logoUrl: String? = null,
+  val isEpisode: Boolean = false,
   val thumbnail: ImageBitmap? = null,
+)
+
+enum class SurpriseTypeFilter(val label: String) {
+  ANY("Any"),
+  MOVIES("Movies"),
+  SHOWS("TV Shows"),
+}
+
+enum class SurpriseSourceFilter(val label: String) {
+  ALL("All"),
+  SERVER("My Server"),
+  SERVICES("My Services"),
+}
+
+enum class StreamingArtworkSource(val id: String, val label: String) {
+  METAHUB("metahub", "Metahub (Free)"),
+  TMDB("tmdb", "TMDB (API Key)");
+
+  companion object {
+    fun fromId(id: String?): StreamingArtworkSource =
+      entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: METAHUB
+  }
+}
+
+enum class TrendingBrowserTab {
+  MOVIES,
+  SHOWS,
+  SEASONAL,
+}
+
+enum class SeasonalTrending(
+  val label: String,
+  val emoji: String,
+  val searchQuery: String,
+  val accentColor: Color,
+  val subtitle: String,
+) {
+  CHRISTMAS(
+    label = "Christmas",
+    emoji = "🎄",
+    searchQuery = "Christmas",
+    accentColor = Color(0xFFE53935),
+    subtitle = "Festive Christmas picks on your selected services • Ad-free",
+  ),
+  HALLOWEEN(
+    label = "Halloween",
+    emoji = "🎃",
+    searchQuery = "Halloween",
+    accentColor = Color(0xFFFF6D00),
+    subtitle = "Spooky Halloween picks on your selected services • Ad-free",
+  );
+
+  companion object {
+    fun current(): SeasonalTrending? = when (java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)) {
+      java.util.Calendar.DECEMBER -> CHRISTMAS
+      java.util.Calendar.OCTOBER -> HALLOWEEN
+      else -> null
+    }
+  }
+}
+
+data class SurprisePick(
+  val itemId: String,
+  val provider: MediaWallpaperProvider?,
+  val title: String,
+  val isShow: Boolean,
+  val year: Int? = null,
+  val runtimeMinutes: Int? = null,
+  val rating: Float? = null,
+  val ageRating: String? = null,
+  val genres: List<String> = emptyList(),
+  val overview: String? = null,
+  val backdropUrl: String? = null,
+  val logoUrl: String? = null,
+  val backdropImage: ImageBitmap? = null,
+  val logoImage: ImageBitmap? = null,
+  val streamingItem: StreamingSearchItem? = null,
 )
 
 enum class NetworkType {
@@ -697,6 +780,8 @@ data class LauncherSettings(
   val weatherUseFahrenheit: Boolean = false,
   val weatherIconStyle: String = WeatherIconStyle.COLOR_VIVID.id,
   val weatherShowBackdrop: Boolean = true,
+  val weatherAmbientMood: Boolean = false,
+  val weatherAmbientParticles: Boolean = false,
   val showClock: Boolean = true,
   val showDate: Boolean = true,
   val use24HourClock: Boolean = false,
@@ -707,6 +792,11 @@ data class LauncherSettings(
   val showSearchBar: Boolean = true,
   val showAllAppsSection: Boolean = true,
   val showContinueWatchingRow: Boolean = false,
+  val continueWatchingHoverBackdrop: Boolean = false,
+  val separateContinueWatchingByType: Boolean = false,
+  val showTrendingRow: Boolean = false,
+  val showSurpriseMeButton: Boolean = false,
+  val streamingArtworkSource: String = StreamingArtworkSource.METAHUB.id,
   val settingsAdvancedMode: Boolean = false,
   val showAddAppTile: Boolean = true,
   val showTileTitles: Boolean = true,
@@ -1014,6 +1104,7 @@ data class LauncherUiState(
   val searchQuery: String = "",
   val isSearchVisible: Boolean = false,
   val searchProvider: SearchProviderFilter = SearchProviderFilter.ALL,
+  val searchMediaTypeFilter: SurpriseTypeFilter = SurpriseTypeFilter.ANY,
   val isSearchingJellyfin: Boolean = false,
   val jellyfinSearchResults: List<JellyfinSearchItem> = emptyList(),
   val jellyfinSearchError: String? = null,
@@ -1041,6 +1132,25 @@ data class LauncherUiState(
   val isCreatingFolder: Boolean = false,
   val webCompanionInfo: WebCompanionInfo? = null,
   val continueWatchingItems: List<ContinueWatchingItem> = emptyList(),
+  val continueWatchingHoverSlide: JellyfinSlide? = null,
+  val trendingItems: List<StreamingSearchItem> = emptyList(),
+  val isLoadingTrending: Boolean = false,
+  val trendingDetailsItem: StreamingSearchItem? = null,
+  val isTrendingBrowserOpen: Boolean = false,
+  val trendingBrowserTab: TrendingBrowserTab = TrendingBrowserTab.MOVIES,
+  val trendingBrowserMovies: List<StreamingSearchItem> = emptyList(),
+  val trendingBrowserShows: List<StreamingSearchItem> = emptyList(),
+  val trendingBrowserSeasonal: List<StreamingSearchItem> = emptyList(),
+  val trendingBrowserHasMoreMovies: Boolean = false,
+  val trendingBrowserHasMoreShows: Boolean = false,
+  val trendingBrowserHasMoreSeasonal: Boolean = false,
+  val isLoadingTrendingBrowser: Boolean = false,
+  val isSurpriseMeOpen: Boolean = false,
+  val surpriseTypeFilter: SurpriseTypeFilter = SurpriseTypeFilter.ANY,
+  val surpriseSourceFilter: SurpriseSourceFilter = SurpriseSourceFilter.ALL,
+  val isLoadingSurprise: Boolean = false,
+  val surprisePick: SurprisePick? = null,
+  val surpriseError: String? = null,
   val setupProviderDialog: MediaWallpaperProvider? = null,
   val isAddingSubreddit: Boolean = false,
   val isTestingJellyfin: Boolean = false,
@@ -1072,6 +1182,9 @@ data class LauncherUiState(
   val hasAnyModalOpen: Boolean
     get() = isSettingsOpen ||
       isSearchVisible ||
+      isSurpriseMeOpen ||
+      isTrendingBrowserOpen ||
+      trendingDetailsItem != null ||
       menuTarget != null ||
       isSetupWizardOpen ||
       openFolderId != null ||

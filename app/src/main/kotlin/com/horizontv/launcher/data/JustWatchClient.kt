@@ -9,6 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class StreamingSearchPage(
@@ -29,9 +30,29 @@ interface StreamingSearchDataSource {
     countryCode: String = "GB",
     limit: Int = 8,
     afterCursor: String? = null,
+    objectTypes: List<String> = emptyList(),
   ): Result<StreamingSearchPage> = searchTitles(query, countryCode, limit).map { StreamingSearchPage(it) }
 
+  suspend fun fetchTrendingTitles(
+    countryCode: String = "GB",
+    packageShortNames: List<String> = emptyList(),
+    limit: Int = 14,
+  ): Result<List<StreamingSearchItem>> = Result.success(emptyList())
+
+  suspend fun fetchTrendingTitlesPage(
+    countryCode: String = "GB",
+    packageShortNames: List<String> = emptyList(),
+    objectTypes: List<String> = emptyList(),
+    searchQuery: String? = null,
+    limit: Int = 20,
+    afterCursor: String? = null,
+  ): Result<StreamingSearchPage> = fetchTrendingTitles(countryCode, packageShortNames, limit)
+    .map { StreamingSearchPage(it) }
+
   suspend fun downloadPoster(url: String): ImageBitmap?
+  suspend fun downloadBackdrop(url: String): ImageBitmap? = downloadPoster(url)
+  suspend fun downloadClearLogo(url: String): ImageBitmap? = null
+  suspend fun fetchTmdbLogoUrl(tmdbId: String, isShow: Boolean, apiKey: String): String? = null
 }
 
 class JustWatchClient : StreamingSearchDataSource {
@@ -49,11 +70,20 @@ class JustWatchClient : StreamingSearchDataSource {
     countryCode: String,
     limit: Int,
     afterCursor: String?,
+    objectTypes: List<String>,
   ): Result<StreamingSearchPage> = withContext(Dispatchers.IO) {
     runCatching {
       val trimmed = query.trim()
       if (trimmed.length < 2) return@runCatching StreamingSearchPage(emptyList())
 
+      val filterObj = JSONObject().apply {
+        put("searchQuery", trimmed)
+        if (objectTypes.isNotEmpty()) {
+          val arr = JSONArray()
+          objectTypes.distinct().forEach { arr.put(it) }
+          put("objectTypes", arr)
+        }
+      }
       val payload = JSONObject().apply {
         put("operationName", "GetSuggestedTitles")
         put(
@@ -67,7 +97,7 @@ class JustWatchClient : StreamingSearchDataSource {
             } else {
               put("after", JSONObject.NULL)
             }
-            put("filter", JSONObject().put("searchQuery", trimmed))
+            put("filter", filterObj)
           },
         )
         put("query", SEARCH_GRAPHQL_QUERY)
@@ -81,6 +111,97 @@ class JustWatchClient : StreamingSearchDataSource {
         setRequestProperty("Content-Type", "application/json")
         setRequestProperty("Accept", "application/json")
         setRequestProperty("User-Agent", "Mozilla/5.0 (Android TV) HorizonTVLauncher/2.3")
+      }
+      try {
+        conn.outputStream.use { out ->
+          out.write(payload.toString().toByteArray(Charsets.UTF_8))
+        }
+        val code = conn.responseCode
+        val raw = (if (code in 200..299) conn.inputStream else conn.errorStream)
+          ?.bufferedReader()
+          ?.use { it.readText() }
+          .orEmpty()
+        if (code !in 200..299) {
+          throw IllegalStateException("JustWatch returned HTTP $code")
+        }
+        parseSearchPage(raw)
+      } finally {
+        conn.disconnect()
+      }
+    }
+  }
+
+  override suspend fun fetchTrendingTitles(
+    countryCode: String,
+    packageShortNames: List<String>,
+    limit: Int,
+  ): Result<List<StreamingSearchItem>> = fetchTrendingTitlesPage(
+    countryCode = countryCode,
+    packageShortNames = packageShortNames,
+    objectTypes = emptyList(),
+    limit = limit,
+    afterCursor = null,
+  ).map { it.items }
+
+  override suspend fun fetchTrendingTitlesPage(
+    countryCode: String,
+    packageShortNames: List<String>,
+    objectTypes: List<String>,
+    searchQuery: String?,
+    limit: Int,
+    afterCursor: String?,
+  ): Result<StreamingSearchPage> = withContext(Dispatchers.IO) {
+    runCatching {
+      val filterObj = JSONObject().apply {
+        if (!searchQuery.isNullOrBlank()) {
+          put("searchQuery", searchQuery.trim())
+        }
+        if (packageShortNames.isNotEmpty()) {
+          val arr = JSONArray()
+          packageShortNames.distinct().forEach { arr.put(it) }
+          put("packages", arr)
+        }
+        if (objectTypes.isNotEmpty()) {
+          val arr = JSONArray()
+          objectTypes.distinct().forEach { arr.put(it) }
+          put("objectTypes", arr)
+        }
+        put(
+          "monetizationTypes",
+          JSONArray().apply {
+            put("FLATRATE")
+            put("FREE")
+            put("ADS")
+          },
+        )
+      }
+      val payload = JSONObject().apply {
+        put("operationName", "GetSuggestedTitles")
+        put(
+          "variables",
+          JSONObject().apply {
+            put("country", countryCode.uppercase())
+            put("language", "en")
+            put("first", limit.coerceIn(1, 30))
+            if (!afterCursor.isNullOrBlank()) {
+              put("after", afterCursor)
+            } else {
+              put("after", JSONObject.NULL)
+            }
+            put("filter", filterObj)
+          },
+        )
+        put("query", SEARCH_GRAPHQL_QUERY)
+      }
+
+      val conn = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 9000
+        readTimeout = 10000
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json")
+        setRequestProperty("Accept", "application/json")
+        setRequestProperty("User-Agent", "Mozilla/5.0 (Android TV) HorizonTVLauncher/2.5")
       }
       try {
         conn.outputStream.use { out ->
@@ -120,6 +241,109 @@ class JustWatchClient : StreamingSearchDataSource {
         }
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)?.asImageBitmap()
+      } finally {
+        conn.disconnect()
+      }
+    }.getOrNull()
+  }
+
+  override suspend fun downloadBackdrop(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+      val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 7000
+        readTimeout = 10000
+        setRequestProperty("User-Agent", "Mozilla/5.0 (Android TV) HorizonTVLauncher/2.5")
+      }
+      try {
+        if (conn.responseCode !in 200..299) return@runCatching null
+        val bytes = conn.inputStream.use { it.readBytes() }
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        // Reject portrait images so Movie Night Picker only ever renders true landscape fanart
+        if (opts.outWidth <= 0 || opts.outHeight <= 0 || opts.outWidth < opts.outHeight) {
+          return@runCatching null
+        }
+        var sample = 1
+        while (opts.outWidth / sample > 1440 || opts.outHeight / sample > 810) {
+          sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)?.asImageBitmap()
+      } finally {
+        conn.disconnect()
+      }
+    }.getOrNull()
+  }
+
+  override suspend fun downloadClearLogo(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+      val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 6000
+        readTimeout = 8000
+        setRequestProperty("User-Agent", "Mozilla/5.0 (Android TV) HorizonTVLauncher/2.5")
+      }
+      try {
+        if (conn.responseCode !in 200..299) return@runCatching null
+        val bytes = conn.inputStream.use { it.readBytes() }
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        if (opts.outWidth <= 0 || opts.outHeight <= 0) return@runCatching null
+        var sample = 1
+        while (opts.outWidth / sample > 720 || opts.outHeight / sample > 260) {
+          sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)?.asImageBitmap()
+      } finally {
+        conn.disconnect()
+      }
+    }.getOrNull()
+  }
+
+  override suspend fun fetchTmdbLogoUrl(
+    tmdbId: String,
+    isShow: Boolean,
+    apiKey: String,
+  ): String? = withContext(Dispatchers.IO) {
+    runCatching {
+      val cleanKey = apiKey.trim()
+      val cleanId = tmdbId.trim()
+      if (cleanKey.isEmpty() || cleanId.isEmpty()) return@runCatching null
+      val typePath = if (isShow) "tv" else "movie"
+      val isBearer = cleanKey.startsWith("eyJ") && cleanKey.length > 60
+      val url = if (isBearer) {
+        "https://api.themoviedb.org/3/$typePath/$cleanId/images?include_image_language=en,null"
+      } else {
+        "https://api.themoviedb.org/3/$typePath/$cleanId/images?api_key=$cleanKey&include_image_language=en,null"
+      }
+      val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 6000
+        readTimeout = 8000
+        setRequestProperty("Accept", "application/json")
+        if (isBearer) setRequestProperty("Authorization", "Bearer $cleanKey")
+      }
+      try {
+        if (conn.responseCode !in 200..299) return@runCatching null
+        val raw = conn.inputStream.bufferedReader().use { it.readText() }
+        val logos = JSONObject(raw).optJSONArray("logos") ?: return@runCatching null
+        if (logos.length() == 0) return@runCatching null
+        // Prefer English PNG logos
+        var bestPath: String? = null
+        for (i in 0 until logos.length()) {
+          val obj = logos.optJSONObject(i) ?: continue
+          val path = obj.optString("file_path", "").trim()
+          if (path.isEmpty() || path.endsWith(".svg", ignoreCase = true)) continue
+          val lang = obj.optString("iso_639_1", "")
+          if (bestPath == null) bestPath = path
+          if (lang.equals("en", ignoreCase = true)) {
+            bestPath = path
+            break
+          }
+        }
+        bestPath?.let { "https://image.tmdb.org/t/p/w500$it" }
       } finally {
         conn.disconnect()
       }
@@ -207,6 +431,23 @@ class JustWatchClient : StreamingSearchDataSource {
       } else {
         null
       }
+      val backdropsArr = content.optJSONArray("backdrops")
+      val rawBackdrop = if (backdropsArr != null && backdropsArr.length() > 0) {
+        backdropsArr.optJSONObject(0)?.optString("backdropUrl", "")?.trim().orEmpty()
+      } else {
+        ""
+      }
+      val backdropUrl = if (rawBackdrop.isNotEmpty()) {
+        val resolved = rawBackdrop
+          .replace("{profile}", "s1440")
+          .replace("{format}", "jpg")
+        if (resolved.startsWith("http")) resolved else "https://images.justwatch.com$resolved"
+      } else {
+        null
+      }
+      val externalIds = content.optJSONObject("externalIds")
+      val imdbId = externalIds?.optString("imdbId", "")?.trim()?.ifEmpty { null }
+      val tmdbId = externalIds?.optString("tmdbId", "")?.trim()?.ifEmpty { null }
 
       val offersArr = node.optJSONArray("offers")
       val offersWebArr = node.optJSONArray("offersWeb")
@@ -272,6 +513,9 @@ class JustWatchClient : StreamingSearchDataSource {
           tomatoMeter = tomatoMeter,
           certifiedFresh = certifiedFresh,
           posterUrl = posterUrl,
+          backdropUrl = backdropUrl,
+          imdbId = imdbId,
+          tmdbId = tmdbId,
           offers = sortedOffers,
         ),
       )
@@ -448,6 +692,13 @@ class JustWatchClient : StreamingSearchDataSource {
                 shortDescription
                 ageCertification
                 posterUrl
+                backdrops {
+                  backdropUrl
+                }
+                externalIds {
+                  imdbId
+                  tmdbId
+                }
                 genres {
                   translation(language: ${'$'}language)
                 }

@@ -18,6 +18,7 @@ import com.horizontv.launcher.model.LauncherSettings
 import com.horizontv.launcher.model.MediaWallpaperProvider
 import com.horizontv.launcher.model.RedditSort
 import com.horizontv.launcher.model.ScreensaverMode
+import com.horizontv.launcher.model.StreamingArtworkSource
 import com.horizontv.launcher.model.UpdateCheckSchedule
 import com.horizontv.launcher.model.WallpaperProviderConfig
 import com.horizontv.launcher.model.WeatherForecastSize
@@ -92,6 +93,11 @@ object SettingsBackupCodec : SettingsBackupSerializer {
     root.put("showSearchBar", settings.showSearchBar)
     root.put("showAllAppsSection", settings.showAllAppsSection)
     root.put("showContinueWatchingRow", settings.showContinueWatchingRow)
+    root.put("continueWatchingHoverBackdrop", settings.continueWatchingHoverBackdrop)
+    root.put("separateContinueWatchingByType", settings.separateContinueWatchingByType)
+    root.put("showTrendingRow", settings.showTrendingRow)
+    root.put("showSurpriseMeButton", settings.showSurpriseMeButton)
+    root.put("streamingArtworkSource", settings.streamingArtworkSource)
     root.put("settingsAdvancedMode", settings.settingsAdvancedMode)
     root.put("showAddAppTile", settings.showAddAppTile)
     root.put("showTileTitles", settings.showTileTitles)
@@ -218,6 +224,8 @@ object SettingsBackupCodec : SettingsBackupSerializer {
       put("useFahrenheit", settings.weatherUseFahrenheit)
       put("iconStyle", settings.weatherIconStyle)
       put("showBackdrop", settings.weatherShowBackdrop)
+      put("ambientMood", settings.weatherAmbientMood)
+      put("ambientParticles", settings.weatherAmbientParticles)
     }
     root.put("weather", weatherObj)
 
@@ -316,6 +324,19 @@ object SettingsBackupCodec : SettingsBackupSerializer {
       showSearchBar = root.optBoolean("showSearchBar", existing.showSearchBar),
       showAllAppsSection = root.optBoolean("showAllAppsSection", existing.showAllAppsSection),
       showContinueWatchingRow = root.optBoolean("showContinueWatchingRow", existing.showContinueWatchingRow),
+      continueWatchingHoverBackdrop = root.optBoolean(
+        "continueWatchingHoverBackdrop",
+        existing.continueWatchingHoverBackdrop,
+      ),
+      separateContinueWatchingByType = root.optBoolean(
+        "separateContinueWatchingByType",
+        existing.separateContinueWatchingByType,
+      ),
+      showTrendingRow = root.optBoolean("showTrendingRow", existing.showTrendingRow),
+      showSurpriseMeButton = root.optBoolean("showSurpriseMeButton", existing.showSurpriseMeButton),
+      streamingArtworkSource = StreamingArtworkSource.fromId(
+        root.optString("streamingArtworkSource", existing.streamingArtworkSource),
+      ).id,
       settingsAdvancedMode = root.optBoolean("settingsAdvancedMode", existing.settingsAdvancedMode),
       showAddAppTile = root.optBoolean("showAddAppTile", existing.showAddAppTile),
       showTileTitles = root.optBoolean("showTileTitles", existing.showTileTitles),
@@ -509,6 +530,10 @@ object SettingsBackupCodec : SettingsBackupSerializer {
         ?: existing.weatherIconStyle,
       weatherShowBackdrop = w?.optBoolean("showBackdrop", existing.weatherShowBackdrop)
         ?: existing.weatherShowBackdrop,
+      weatherAmbientMood = w?.optBoolean("ambientMood", existing.weatherAmbientMood)
+        ?: existing.weatherAmbientMood,
+      weatherAmbientParticles = w?.optBoolean("ambientParticles", existing.weatherAmbientParticles)
+        ?: existing.weatherAmbientParticles,
       screensaverEnabled = ss?.optBoolean("enabled", existing.screensaverEnabled) ?: existing.screensaverEnabled,
       screensaverMode = ScreensaverMode.fromId(
         ss?.optString("mode", existing.screensaverMode) ?: existing.screensaverMode,
@@ -659,6 +684,8 @@ class LauncherPreferences(context: Context) : SettingsStore {
       weatherUseFahrenheit = prefs.getBoolean(KEY_WEATHER_FAHRENHEIT, false),
       weatherIconStyle = prefs.getString(KEY_WEATHER_ICON_STYLE, "color_vivid") ?: "color_vivid",
       weatherShowBackdrop = prefs.getBoolean(KEY_WEATHER_BACKDROP, true),
+      weatherAmbientMood = prefs.getBoolean(KEY_WEATHER_AMBIENT_MOOD, false),
+      weatherAmbientParticles = prefs.getBoolean(KEY_WEATHER_AMBIENT_PARTICLES, false),
       showClock = prefs.getBoolean(KEY_SHOW_CLOCK, true),
       showDate = prefs.getBoolean(KEY_SHOW_DATE, true),
       use24HourClock = prefs.getBoolean(KEY_USE_24H, false),
@@ -669,6 +696,13 @@ class LauncherPreferences(context: Context) : SettingsStore {
       showSearchBar = prefs.getBoolean(KEY_SHOW_SEARCH_BAR, true),
       showAllAppsSection = prefs.getBoolean(KEY_SHOW_ALL_APPS, true),
       showContinueWatchingRow = prefs.getBoolean(KEY_SHOW_CONTINUE_WATCHING, false),
+      continueWatchingHoverBackdrop = prefs.getBoolean(KEY_CW_HOVER_BACKDROP, false),
+      separateContinueWatchingByType = prefs.getBoolean(KEY_CW_SEPARATE_TYPE, false),
+      showTrendingRow = prefs.getBoolean(KEY_SHOW_TRENDING_ROW, false),
+      showSurpriseMeButton = prefs.getBoolean(KEY_SHOW_SURPRISE_ME, false),
+      streamingArtworkSource = StreamingArtworkSource.fromId(
+        prefs.getString(KEY_STREAMING_ARTWORK_SOURCE, StreamingArtworkSource.METAHUB.id),
+      ).id,
       settingsAdvancedMode = prefs.getBoolean(KEY_SETTINGS_ADVANCED_MODE, false),
       showAddAppTile = prefs.getBoolean(KEY_SHOW_ADD_APP_TILE, true),
       showTileTitles = prefs.getBoolean(KEY_SHOW_TILE_TITLES, true),
@@ -787,6 +821,8 @@ class LauncherPreferences(context: Context) : SettingsStore {
       .putBoolean(KEY_WEATHER_FAHRENHEIT, settings.weatherUseFahrenheit)
       .putString(KEY_WEATHER_ICON_STYLE, settings.weatherIconStyle)
       .putBoolean(KEY_WEATHER_BACKDROP, settings.weatherShowBackdrop)
+      .putBoolean(KEY_WEATHER_AMBIENT_MOOD, settings.weatherAmbientMood)
+      .putBoolean(KEY_WEATHER_AMBIENT_PARTICLES, settings.weatherAmbientParticles)
       .putBoolean(KEY_SHOW_CLOCK, settings.showClock)
       .putBoolean(KEY_SHOW_DATE, settings.showDate)
       .putBoolean(KEY_USE_24H, settings.use24HourClock)
@@ -797,6 +833,11 @@ class LauncherPreferences(context: Context) : SettingsStore {
       .putBoolean(KEY_SHOW_SEARCH_BAR, settings.showSearchBar)
       .putBoolean(KEY_SHOW_ALL_APPS, settings.showAllAppsSection)
       .putBoolean(KEY_SHOW_CONTINUE_WATCHING, settings.showContinueWatchingRow)
+      .putBoolean(KEY_CW_HOVER_BACKDROP, settings.continueWatchingHoverBackdrop)
+      .putBoolean(KEY_CW_SEPARATE_TYPE, settings.separateContinueWatchingByType)
+      .putBoolean(KEY_SHOW_TRENDING_ROW, settings.showTrendingRow)
+      .putBoolean(KEY_SHOW_SURPRISE_ME, settings.showSurpriseMeButton)
+      .putString(KEY_STREAMING_ARTWORK_SOURCE, settings.streamingArtworkSource)
       .putBoolean(KEY_SETTINGS_ADVANCED_MODE, settings.settingsAdvancedMode)
       .putBoolean(KEY_SHOW_ADD_APP_TILE, settings.showAddAppTile)
       .putBoolean(KEY_SHOW_TILE_TITLES, settings.showTileTitles)
@@ -1028,6 +1069,8 @@ class LauncherPreferences(context: Context) : SettingsStore {
     private const val KEY_WEATHER_FAHRENHEIT = "weather_use_fahrenheit"
     private const val KEY_WEATHER_ICON_STYLE = "weather_icon_style"
     private const val KEY_WEATHER_BACKDROP = "weather_show_backdrop"
+    private const val KEY_WEATHER_AMBIENT_MOOD = "weather_ambient_mood"
+    private const val KEY_WEATHER_AMBIENT_PARTICLES = "weather_ambient_particles"
     private const val KEY_SHOW_CLOCK = "show_clock"
     private const val KEY_SHOW_DATE = "show_date"
     private const val KEY_USE_24H = "use_24h_clock"
@@ -1038,6 +1081,11 @@ class LauncherPreferences(context: Context) : SettingsStore {
     private const val KEY_SHOW_SEARCH_BAR = "show_search_bar"
     private const val KEY_SHOW_ALL_APPS = "show_all_apps_section"
     private const val KEY_SHOW_CONTINUE_WATCHING = "show_continue_watching_row"
+    private const val KEY_CW_HOVER_BACKDROP = "continue_watching_hover_backdrop"
+    private const val KEY_CW_SEPARATE_TYPE = "continue_watching_separate_type"
+    private const val KEY_SHOW_TRENDING_ROW = "show_trending_row"
+    private const val KEY_SHOW_SURPRISE_ME = "show_surprise_me_button"
+    private const val KEY_STREAMING_ARTWORK_SOURCE = "streaming_artwork_source"
     private const val KEY_SETTINGS_ADVANCED_MODE = "settings_advanced_mode"
     private const val KEY_SHOW_ADD_APP_TILE = "show_add_app_tile"
     private const val KEY_SHOW_TILE_TITLES = "show_tile_titles"

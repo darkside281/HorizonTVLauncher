@@ -80,6 +80,7 @@ fun ContinueWatchingRowSection(
   focusStyle: TileFocusStyle = TileFocusStyle.GLOW,
   tileOpacity: Float = 1.0f,
   tileSpacingDp: Dp = 20.dp,
+  rowTitle: String = "Continue Watching",
 ) {
   if (items.isEmpty()) return
   val providerLabel = items.first().provider.label
@@ -94,7 +95,7 @@ fun ContinueWatchingRowSection(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Text(
-        text = "Continue Watching",
+        text = rowTitle,
         style = MaterialTheme.typography.titleLarge,
         color = Color.White,
       )

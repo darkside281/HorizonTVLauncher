@@ -93,6 +93,7 @@ import com.horizontv.launcher.model.AppRow
 import com.horizontv.launcher.model.ClockFontStyle
 import com.horizontv.launcher.model.ClockFontWeight
 import com.horizontv.launcher.model.ClockStyle
+import com.horizontv.launcher.model.StreamingArtworkSource
 import com.horizontv.launcher.model.ExternalSearchProvider
 import com.horizontv.launcher.model.HomeTileSize
 import com.horizontv.launcher.model.HomeTileSpacing
@@ -183,6 +184,8 @@ fun SettingsOverlay(
   onToggleWeatherUnit: () -> Unit,
   onSetWeatherIconStyle: (String) -> Unit,
   onToggleWeatherBackdrop: () -> Unit,
+  onToggleWeatherAmbientMood: () -> Unit = {},
+  onToggleWeatherAmbientParticles: () -> Unit = {},
   onRefreshWeather: () -> Unit,
   onOpenSelfAppInfo: () -> Unit,
   onToggleShowSearchBar: () -> Unit,
@@ -199,6 +202,11 @@ fun SettingsOverlay(
   onToggleJustWatchShowAgeRating: () -> Unit = {},
   onToggleShowAllAppsSection: () -> Unit,
   onToggleShowContinueWatchingRow: () -> Unit = {},
+  onToggleContinueWatchingHoverBackdrop: () -> Unit = {},
+  onToggleSeparateContinueWatchingByType: () -> Unit = {},
+  onToggleShowTrendingRow: () -> Unit = {},
+  onToggleShowSurpriseMeButton: () -> Unit = {},
+  onSetStreamingArtworkSource: (String) -> Unit = {},
   onSetSettingsAdvancedMode: (Boolean) -> Unit = {},
   onToggleShowAddAppTile: () -> Unit,
   onToggleShowTileTitles: () -> Unit,
@@ -570,6 +578,40 @@ fun SettingsOverlay(
                 onClick = onToggleShowContinueWatchingRow,
               )
 
+              if (settings.showContinueWatchingRow) {
+                SettingsToggleRow(
+                  title = "Dynamic Fanart on Hover",
+                  subtitle = "Crossfade wallpaper to hovered Continue Watching title",
+                  checked = settings.continueWatchingHoverBackdrop,
+                  accent = accent,
+                  onClick = onToggleContinueWatchingHoverBackdrop,
+                )
+
+                SettingsToggleRow(
+                  title = "Separate Movies & TV Rows",
+                  subtitle = "Split Continue Watching into dedicated Movies and TV Shows rows",
+                  checked = settings.separateContinueWatchingByType,
+                  accent = accent,
+                  onClick = onToggleSeparateContinueWatchingByType,
+                )
+              }
+
+              SettingsToggleRow(
+                title = "Trending on Your Services",
+                subtitle = "Ad-free popular titles from your selected streaming apps",
+                checked = settings.showTrendingRow,
+                accent = accent,
+                onClick = onToggleShowTrendingRow,
+              )
+
+              SettingsToggleRow(
+                title = "Movie Night Picker Button",
+                subtitle = "Add a 🎲 Surprise Me button in the top bar",
+                checked = settings.showSurpriseMeButton,
+                accent = accent,
+                onClick = onToggleShowSurpriseMeButton,
+              )
+
               // Inline Tile Size Picker (Live Preview!)
               Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -767,6 +809,11 @@ fun SettingsOverlay(
                     onToggleShowDate = onToggleShowDate,
                     onToggleShowAllAppsSection = onToggleShowAllAppsSection,
                     onToggleShowContinueWatchingRow = onToggleShowContinueWatchingRow,
+                    onToggleContinueWatchingHoverBackdrop = onToggleContinueWatchingHoverBackdrop,
+                    onToggleSeparateContinueWatchingByType = onToggleSeparateContinueWatchingByType,
+                    onToggleShowTrendingRow = onToggleShowTrendingRow,
+                    onToggleShowSurpriseMeButton = onToggleShowSurpriseMeButton,
+                    onSetStreamingArtworkSource = onSetStreamingArtworkSource,
                     onSetGridColumns = onSetGridColumns,
                   )
                 }
@@ -871,6 +918,8 @@ fun SettingsOverlay(
                     onSetWeatherIconStyle = onSetWeatherIconStyle,
                     onToggleWeatherUnit = onToggleWeatherUnit,
                     onToggleWeatherBackdrop = onToggleWeatherBackdrop,
+                    onToggleWeatherAmbientMood = onToggleWeatherAmbientMood,
+                    onToggleWeatherAmbientParticles = onToggleWeatherAmbientParticles,
                     onRefreshWeather = onRefreshWeather,
                     onOpenSelfAppInfo = onOpenSelfAppInfo,
                   )
@@ -1125,6 +1174,11 @@ private fun SettingsHomePane(
   onToggleShowDate: () -> Unit,
   onToggleShowAllAppsSection: () -> Unit,
   onToggleShowContinueWatchingRow: () -> Unit = {},
+  onToggleContinueWatchingHoverBackdrop: () -> Unit = {},
+  onToggleSeparateContinueWatchingByType: () -> Unit = {},
+  onToggleShowTrendingRow: () -> Unit = {},
+  onToggleShowSurpriseMeButton: () -> Unit = {},
+  onSetStreamingArtworkSource: (String) -> Unit = {},
   onSetSettingsAdvancedMode: (Boolean) -> Unit = {},
   onSetGridColumns: (Int) -> Unit,
 ) {
@@ -1172,6 +1226,39 @@ private fun SettingsHomePane(
         checked = settings.showContinueWatchingRow,
         accent = accent,
         onClick = onToggleShowContinueWatchingRow,
+        modifier = Modifier.focusProperties { left = activeTabRequester },
+      )
+
+      if (settings.showContinueWatchingRow) {
+        SettingsToggleRow(
+          title = "Dynamic Fanart on Hover",
+          subtitle = "Crossfade the Home wallpaper to the hovered movie or show's fanart while browsing Continue Watching",
+          checked = settings.continueWatchingHoverBackdrop,
+          accent = accent,
+          onClick = onToggleContinueWatchingHoverBackdrop,
+          modifier = Modifier.focusProperties { left = activeTabRequester },
+        )
+
+        SettingsToggleRow(
+          title = "Separate Movies & TV Rows",
+          subtitle = "Split Continue Watching into separate Movies and TV Shows rows",
+          checked = settings.separateContinueWatchingByType,
+          accent = accent,
+          onClick = onToggleSeparateContinueWatchingByType,
+          modifier = Modifier.focusProperties { left = activeTabRequester },
+        )
+      }
+
+      SettingsToggleRow(
+        title = "Show Trending on Your Services Row",
+        subtitle = if (settings.showTrendingRow) {
+          "Showing popular titles for ${settings.justWatchServices.size} services (${settings.justWatchRegion}) — edit under Search"
+        } else {
+          "Ad-free popular titles from your selected JustWatch streaming services"
+        },
+        checked = settings.showTrendingRow,
+        accent = accent,
+        onClick = onToggleShowTrendingRow,
         modifier = Modifier.focusProperties { left = activeTabRequester },
       )
 
@@ -1383,6 +1470,36 @@ private fun SettingsHomePane(
     }
 
     2 -> {
+      SettingsToggleRow(
+        title = "Show Movie Night Picker (Surprise Me)",
+        subtitle = "Add a 🎲 button in the top bar to pick a random unwatched Movie or TV Show",
+        checked = settings.showSurpriseMeButton,
+        accent = accent,
+        onClick = onToggleShowSurpriseMeButton,
+        modifier = Modifier.focusProperties { left = activeTabRequester },
+      )
+
+      if (settings.showSurpriseMeButton) {
+        SettingsFieldLabel("Streaming ClearLogo Source")
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          StreamingArtworkSource.entries.forEachIndexed { idx, src ->
+            val selected = settings.streamingArtworkSource.equals(src.id, ignoreCase = true)
+            SelectablePill(
+              label = src.label,
+              selected = selected,
+              accent = accent,
+              onClick = { onSetStreamingArtworkSource(src.id) },
+              modifier = Modifier
+                .weight(1f)
+                .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+            )
+          }
+        }
+      }
+
       SettingsToggleRow(
         title = "Show Clock",
         subtitle = if (settings.showClock) "Clock shown in the Home header" else "Clock hidden",
@@ -2712,6 +2829,8 @@ private fun SettingsWeatherPane(
   onSetWeatherIconStyle: (String) -> Unit,
   onToggleWeatherUnit: () -> Unit,
   onToggleWeatherBackdrop: () -> Unit,
+  onToggleWeatherAmbientMood: () -> Unit = {},
+  onToggleWeatherAmbientParticles: () -> Unit = {},
   onRefreshWeather: () -> Unit,
   onOpenSelfAppInfo: () -> Unit,
 ) {
@@ -2851,6 +2970,26 @@ private fun SettingsWeatherPane(
         onClick = onToggleWeatherBackdrop,
         modifier = Modifier.focusProperties { left = activeTabRequester },
       )
+
+      SettingsToggleRow(
+        title = "Weather-Reactive Ambient Mood",
+        subtitle = "Gently adapt the Home background glow & tint to match live local weather",
+        checked = settings.weatherAmbientMood,
+        accent = accent,
+        onClick = onToggleWeatherAmbientMood,
+        modifier = Modifier.focusProperties { left = activeTabRequester },
+      )
+
+      if (settings.weatherAmbientMood) {
+        SettingsToggleRow(
+          title = "Ambient Weather Particles",
+          subtitle = "Subtle GPU-drawn falling snow, rain shimmer, or warm ambient motes",
+          checked = settings.weatherAmbientParticles,
+          accent = accent,
+          onClick = onToggleWeatherAmbientParticles,
+          modifier = Modifier.focusProperties { left = activeTabRequester },
+        )
+      }
 
       SettingsActionChip(
         icon = Icons.Rounded.Refresh,

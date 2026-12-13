@@ -14,6 +14,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -57,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -69,6 +72,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
@@ -81,14 +86,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.horizontv.launcher.data.JustWatchClient
 import com.horizontv.launcher.model.AccentPreset
 import com.horizontv.launcher.model.AppInfo
 import com.horizontv.launcher.model.ExternalSearchProvider
 import com.horizontv.launcher.model.JellyfinSearchItem
 import com.horizontv.launcher.model.SearchProviderFilter
+import com.horizontv.launcher.model.StreamingArtworkSource
 import com.horizontv.launcher.model.StreamingOffer
 import com.horizontv.launcher.model.StreamingSearchItem
+import com.horizontv.launcher.model.SurpriseTypeFilter
 import java.util.Locale
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -96,6 +106,7 @@ import kotlinx.coroutines.launch
 fun UniversalSearchDialog(
   query: String,
   selectedProvider: SearchProviderFilter,
+  mediaTypeFilter: SurpriseTypeFilter = SurpriseTypeFilter.ANY,
   matchingApps: List<AppInfo>,
   isJellyfinConfigured: Boolean,
   isSearchingJellyfin: Boolean,
@@ -110,6 +121,8 @@ fun UniversalSearchDialog(
   justWatchRegionCode: String = "GB",
   showRottenTomatoes: Boolean = true,
   showAgeRating: Boolean = true,
+  artworkSource: StreamingArtworkSource = StreamingArtworkSource.METAHUB,
+  tmdbApiKey: String = "",
   openDetailsPopup: Boolean = true,
   recentSearches: List<String> = emptyList(),
   externalSearchProviders: List<ExternalSearchProvider>,
@@ -124,6 +137,7 @@ fun UniversalSearchDialog(
   onClearRecentSearches: () -> Unit = {},
   onVoiceSearch: () -> Unit = {},
   onSelectProvider: (SearchProviderFilter) -> Unit,
+  onSelectMediaTypeFilter: (SurpriseTypeFilter) -> Unit = {},
   onLaunchApp: (AppInfo) -> Unit,
   onOpenJellyfinItem: (JellyfinSearchItem) -> Unit,
   onOpenStreamingOffer: (StreamingOffer) -> Unit,
@@ -142,6 +156,20 @@ fun UniversalSearchDialog(
   var detailsItemId by remember { mutableStateOf<String?>(null) }
   LaunchedEffect(query) {
     detailsItemId = null
+  }
+  val displayedStreamingResults = remember(streamingResults, mediaTypeFilter) {
+    when (mediaTypeFilter) {
+      SurpriseTypeFilter.ANY -> streamingResults
+      SurpriseTypeFilter.MOVIES -> streamingResults.filter { !it.objectType.equals("SHOW", ignoreCase = true) }
+      SurpriseTypeFilter.SHOWS -> streamingResults.filter { it.objectType.equals("SHOW", ignoreCase = true) }
+    }
+  }
+  val displayedJellyfinResults = remember(jellyfinResults, mediaTypeFilter) {
+    when (mediaTypeFilter) {
+      SurpriseTypeFilter.ANY -> jellyfinResults
+      SurpriseTypeFilter.MOVIES -> jellyfinResults.filter { !it.itemType.equals("Series", ignoreCase = true) }
+      SurpriseTypeFilter.SHOWS -> jellyfinResults.filter { it.itemType.equals("Series", ignoreCase = true) }
+    }
   }
   val hostView = LocalView.current
   val keyboardController = LocalSoftwareKeyboardController.current
@@ -442,6 +470,41 @@ fun UniversalSearchDialog(
             }
           }
 
+          // Movies / TV Shows Media Type Filter Pills
+          if ((streamingProviderEnabled || jellyfinActive) && query.trim().length >= 2) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "Type:",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.58f),
+              )
+              SurpriseTypeFilter.entries.forEachIndexed { idx, tf ->
+                val label = when (tf) {
+                  SurpriseTypeFilter.ANY -> "All Titles"
+                  SurpriseTypeFilter.MOVIES -> "Movies Only"
+                  SurpriseTypeFilter.SHOWS -> "TV Shows Only"
+                }
+                ProviderFilterChip(
+                  label = label,
+                  selected = mediaTypeFilter == tf,
+                  accent = accent,
+                  onClick = { onSelectMediaTypeFilter(tf) },
+                  modifier = Modifier
+                    .width(126.dp)
+                    .focusProperties {
+                      up = firstFilterRequester
+                      if (idx == 0) left = FocusRequester.Cancel
+                      if (idx == SurpriseTypeFilter.entries.lastIndex) right = FocusRequester.Cancel
+                    },
+                )
+              }
+            }
+          }
+
           // Scrollable Results Body
           Column(
             modifier = Modifier
@@ -460,8 +523,8 @@ fun UniversalSearchDialog(
               (effectiveProvider == SearchProviderFilter.ALL ||
                 effectiveProvider == SearchProviderFilter.STREAMING)
 
-            val hasStreamingItems = showStreaming && query.trim().length >= 2 && streamingResults.isNotEmpty()
-            val hasJellyfinItems = showJellyfin && query.trim().length >= 2 && jellyfinResults.isNotEmpty()
+            val hasStreamingItems = showStreaming && query.trim().length >= 2 && displayedStreamingResults.isNotEmpty()
+            val hasJellyfinItems = showJellyfin && query.trim().length >= 2 && displayedJellyfinResults.isNotEmpty()
             val hasAppItems = showApps && query.isNotBlank() && matchingApps.isNotEmpty()
 
             fun moveFocusUpToFilters() {
@@ -583,7 +646,7 @@ fun UniversalSearchDialog(
                 SearchSectionHeader(
                   icon = Icons.Rounded.Tv,
                   title = "Where to Watch (JustWatch $justWatchRegionCode)",
-                  trailing = if (isSearchingStreaming) "Searching…" else "${streamingResults.size}",
+                  trailing = if (isSearchingStreaming) "Searching…" else "${displayedStreamingResults.size}",
                   accent = accent,
                 )
 
@@ -613,7 +676,7 @@ fun UniversalSearchDialog(
                       color = Color(0xFFFCA5A5),
                     )
                   }
-                  streamingResults.isEmpty() -> {
+                  displayedStreamingResults.isEmpty() -> {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                       Text(
                         text = if (isServiceFilterActive) {
@@ -636,7 +699,7 @@ fun UniversalSearchDialog(
                   }
                   else -> {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                      streamingResults.forEachIndexed { idx, item ->
+                      displayedStreamingResults.forEachIndexed { idx, item ->
                         key(item.id) {
                           StreamingSearchResultCard(
                             item = item,
@@ -715,7 +778,7 @@ fun UniversalSearchDialog(
                       color = Color(0xFFFCA5A5),
                     )
                   }
-                  jellyfinResults.isEmpty() -> {
+                  displayedJellyfinResults.isEmpty() -> {
                     Text(
                       text = "No matching movies or TV shows found in Jellyfin for \"${query.trim()}\".",
                       style = MaterialTheme.typography.bodyMedium,
@@ -724,7 +787,7 @@ fun UniversalSearchDialog(
                   }
                   else -> {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                      jellyfinResults.chunked(2).forEachIndexed { rowIdx, pair ->
+                      displayedJellyfinResults.chunked(2).forEachIndexed { rowIdx, pair ->
                         val isTopRow = !hasStreamingItems && rowIdx == 0
                         Row(
                           modifier = Modifier.fillMaxWidth(),
@@ -883,6 +946,8 @@ fun UniversalSearchDialog(
         isServiceFilterActive = isServiceFilterActive,
         showRottenTomatoes = showRottenTomatoes,
         showAgeRating = showAgeRating,
+        artworkSource = artworkSource,
+        tmdbApiKey = tmdbApiKey,
         onOpenOffer = { offer ->
           detailsItemId = null
           onOpenStreamingOffer(offer)
@@ -1492,17 +1557,64 @@ private fun StreamingSearchResultCard(
 }
 
 @Composable
-private fun StreamingTitleDetailsDialog(
+fun StreamingTitleDetailsDialog(
   item: StreamingSearchItem,
   accent: AccentPreset,
   isServiceFilterActive: Boolean,
   showRottenTomatoes: Boolean,
   showAgeRating: Boolean,
+  artworkSource: StreamingArtworkSource = StreamingArtworkSource.METAHUB,
+  tmdbApiKey: String = "",
   onOpenOffer: (StreamingOffer) -> Unit,
   onDismiss: () -> Unit,
 ) {
   val firstActionRequester = remember { FocusRequester() }
   val scrollState = rememberScrollState()
+  val artworkClient = remember { JustWatchClient() }
+  val artworkPair by produceState<Pair<ImageBitmap?, ImageBitmap?>>(
+    initialValue = null to null,
+    key1 = item.id,
+    key2 = artworkSource,
+  ) {
+    value = coroutineScope {
+      val bdDef = async {
+        val bdUrl = item.backdropUrl
+          ?: item.imdbId?.let { "https://images.metahub.space/background/medium/$it/img" }
+        bdUrl?.let { artworkClient.downloadBackdrop(it) }
+      }
+      val logoDef = async {
+        val isShow = item.objectType.equals("SHOW", ignoreCase = true)
+        val tmdbLogoUrl = if (artworkSource == StreamingArtworkSource.TMDB &&
+          tmdbApiKey.isNotBlank() &&
+          !item.tmdbId.isNullOrBlank()
+        ) {
+          artworkClient.fetchTmdbLogoUrl(
+            tmdbId = item.tmdbId,
+            isShow = isShow,
+            apiKey = tmdbApiKey,
+          )
+        } else {
+          null
+        }
+        val metahubLogoUrl = item.imdbId?.let { "https://images.metahub.space/logo/medium/$it/img" }
+        val resolvedUrl = tmdbLogoUrl ?: metahubLogoUrl
+        resolvedUrl?.let { artworkClient.downloadClearLogo(it) }
+      }
+      bdDef.await() to logoDef.await()
+    }
+  }
+  val backdropBitmap = artworkPair.first
+  val clearLogoBitmap = artworkPair.second
+  val backdropAlpha by animateFloatAsState(
+    targetValue = if (backdropBitmap != null) 1f else 0f,
+    animationSpec = tween(durationMillis = 380),
+    label = "detailsBackdropAlpha",
+  )
+  val logoAlpha by animateFloatAsState(
+    targetValue = if (clearLogoBitmap != null) 1f else 0f,
+    animationSpec = tween(durationMillis = 320),
+    label = "detailsLogoAlpha",
+  )
 
   Dialog(
     onDismissRequest = onDismiss,
@@ -1534,74 +1646,127 @@ private fun StreamingTitleDetailsDialog(
         border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.20f)),
         shadowElevation = 28.dp,
       ) {
-        Column(
+        Box(
           modifier = Modifier
-            .padding(30.dp)
-            .verticalScroll(scrollState),
-          verticalArrangement = Arrangement.spacedBy(22.dp),
+            .fillMaxWidth()
+            .heightIn(min = 460.dp),
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(26.dp),
-            verticalAlignment = Alignment.Top,
-          ) {
-            // Large Poster
+          if (backdropBitmap != null) {
+            Image(
+              bitmap = backdropBitmap,
+              contentDescription = null,
+              contentScale = ContentScale.Crop,
+              modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer { alpha = backdropAlpha },
+            )
             Box(
               modifier = Modifier
-                .width(196.dp)
-                .height(292.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .matchParentSize()
                 .background(
-                  Brush.linearGradient(
-                    listOf(accent.primary.copy(alpha = 0.30f), Color(0xFF1E293B)),
+                  Brush.horizontalGradient(
+                    0.0f to Color(0xFF0A101E).copy(alpha = 0.94f),
+                    0.45f to Color(0xFF0A101E).copy(alpha = 0.82f),
+                    1.0f to Color(0xFF0A101E).copy(alpha = 0.62f),
                   ),
                 ),
-              contentAlignment = Alignment.Center,
-            ) {
-              if (item.poster != null) {
-                Image(
-                  bitmap = item.poster,
-                  contentDescription = item.title,
-                  contentScale = ContentScale.Crop,
-                  modifier = Modifier.fillMaxSize(),
-                )
-              } else {
-                Icon(
-                  imageVector = if (item.typeLabel == "TV Show") Icons.Rounded.Tv else Icons.Rounded.Movie,
-                  contentDescription = null,
-                  tint = Color.White.copy(alpha = 0.70f),
-                  modifier = Modifier.size(48.dp),
-                )
-              }
-            }
+            )
+            Box(
+              modifier = Modifier
+                .matchParentSize()
+                .background(
+                  Brush.verticalGradient(
+                    0.0f to Color(0xFF0A101E).copy(alpha = 0.35f),
+                    0.55f to Color(0xFF0A101E).copy(alpha = 0.62f),
+                    1.0f to Color(0xFF0A101E).copy(alpha = 0.95f),
+                  ),
+                ),
+            )
+          }
 
-            // Metadata & Synopsis
-            Column(
-              modifier = Modifier.weight(1f),
-              verticalArrangement = Arrangement.spacedBy(12.dp),
+          Column(
+            modifier = Modifier
+              .padding(30.dp)
+              .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(26.dp),
+              verticalAlignment = Alignment.Top,
             ) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+              // Large Poster
+              Box(
+                modifier = Modifier
+                  .width(196.dp)
+                  .height(292.dp)
+                  .clip(RoundedCornerShape(16.dp))
+                  .background(
+                    Brush.linearGradient(
+                      listOf(accent.primary.copy(alpha = 0.30f), Color(0xFF1E293B)),
+                    ),
+                  ),
+                contentAlignment = Alignment.Center,
               ) {
-                Text(
-                  text = item.title,
-                  style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                  color = Color.White,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.weight(1f),
-                )
-                Spacer(modifier = Modifier.width(14.dp))
-                QuickActionIcon(
-                  icon = Icons.Rounded.Close,
-                  contentDescription = "Close Details",
-                  accent = accent,
-                  onClick = onDismiss,
-                  modifier = if (item.offers.isEmpty()) Modifier.focusRequester(firstActionRequester) else Modifier,
-                )
+                if (item.poster != null) {
+                  Image(
+                    bitmap = item.poster,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                  )
+                } else {
+                  Icon(
+                    imageVector = if (item.typeLabel == "TV Show") Icons.Rounded.Tv else Icons.Rounded.Movie,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.70f),
+                    modifier = Modifier.size(48.dp),
+                  )
+                }
               }
+
+              // Metadata & Synopsis
+              Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.Top,
+                ) {
+                  if (clearLogoBitmap != null) {
+                    Image(
+                      bitmap = clearLogoBitmap,
+                      contentDescription = item.title,
+                      contentScale = ContentScale.Fit,
+                      alignment = Alignment.CenterStart,
+                      modifier = Modifier
+                        .weight(1f)
+                        .height(68.dp)
+                        .graphicsLayer { alpha = logoAlpha },
+                    )
+                  } else {
+                    Text(
+                      text = item.title,
+                      style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                      color = Color.White,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f),
+                    )
+                  }
+                  Spacer(modifier = Modifier.width(14.dp))
+                  QuickActionIcon(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close Details",
+                    accent = accent,
+                    onClick = onDismiss,
+                    modifier = Modifier
+                      .padding(4.dp)
+                      .then(if (item.offers.isEmpty()) Modifier.focusRequester(firstActionRequester) else Modifier),
+                  )
+                }
 
               // Badges row: Type • Year • Runtime • Age • IMDb • RT
               Row(
@@ -1782,6 +1947,7 @@ private fun StreamingTitleDetailsDialog(
         }
       }
     }
+  }
   }
 }
 

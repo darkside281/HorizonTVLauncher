@@ -9,6 +9,8 @@ import com.horizontv.launcher.model.JellyfinLibrary
 import com.horizontv.launcher.model.JellyfinMediaType
 import com.horizontv.launcher.model.JellyfinSearchItem
 import com.horizontv.launcher.model.MediaWallpaperProvider
+import com.horizontv.launcher.model.SurprisePick
+import com.horizontv.launcher.model.SurpriseTypeFilter
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -87,6 +89,11 @@ class PlexClient : JellyfinDataSource {
         } else {
           null
         }
+        val hdBackdropUrl = if (artPath.isNotBlank()) {
+          "$baseUrl/photo/:/transcode?width=1920&height=1080&minSize=1&upscale=1&url=${URLEncoder.encode(artPath, "UTF-8")}&X-Plex-Token=${URLEncoder.encode(token, "UTF-8")}"
+        } else {
+          null
+        }
         out[id] = ContinueWatchingItem(
           itemId = id,
           provider = MediaWallpaperProvider.PLEX,
@@ -96,9 +103,95 @@ class PlexClient : JellyfinDataSource {
           remainingLabel = remLabel,
           progress = pct,
           imageUrl = imgUrl,
+          backdropUrl = hdBackdropUrl,
+          isEpisode = isEpisode,
         )
       }
       out.values.toList()
+    }
+  }
+
+  override suspend fun fetchRandomUnwatched(
+    serverUrl: String,
+    token: String,
+    userId: String,
+    provider: MediaWallpaperProvider,
+    typeFilter: SurpriseTypeFilter,
+    limit: Int,
+  ): Result<List<SurprisePick>> = withContext(Dispatchers.IO) {
+    runCatching {
+      val baseUrl = JellyfinClient.normalizeUrl(serverUrl)
+      if (baseUrl.isEmpty() || token.isBlank()) return@runCatching emptyList()
+
+      val sectionsRaw = plexGetJson("$baseUrl/library/sections", token)
+      val dirs = JSONObject(sectionsRaw).optJSONObject("MediaContainer")?.optJSONArray("Directory")
+        ?: return@runCatching emptyList()
+
+      val allowedTypes = when (typeFilter) {
+        SurpriseTypeFilter.ANY -> setOf("movie", "show")
+        SurpriseTypeFilter.MOVIES -> setOf("movie")
+        SurpriseTypeFilter.SHOWS -> setOf("show")
+      }
+      val sectionKeys = buildList {
+        for (i in 0 until dirs.length()) {
+          val dir = dirs.optJSONObject(i) ?: continue
+          val key = dir.optString("key", "").trim()
+          val type = dir.optString("type", "").lowercase()
+          if (key.isNotEmpty() && type in allowedTypes) add(key to type)
+        }
+      }.shuffled()
+
+      val picks = mutableListOf<SurprisePick>()
+      for ((secKey, secType) in sectionKeys.take(3)) {
+        val raw = runCatching {
+          plexGetJson("$baseUrl/library/sections/$secKey/unwatched?X-Plex-Container-Start=0&X-Plex-Container-Size=24", token)
+        }.getOrNull() ?: continue
+        val items = JSONObject(raw).optJSONObject("MediaContainer")?.optJSONArray("Metadata") ?: continue
+        for (i in 0 until items.length()) {
+          val obj = items.optJSONObject(i) ?: continue
+          val id = obj.optString("ratingKey", "").trim()
+          val title = obj.optString("title", "").trim()
+          if (id.isEmpty() || title.isEmpty()) continue
+          val year = obj.optInt("year", 0).takeIf { it > 1800 }
+          val durMs = obj.optLong("duration", 0L)
+          val runtimeMin = if (durMs > 0L) (durMs / 60_000L).toInt().takeIf { it > 0 } else null
+          val rating = obj.optDouble("audienceRating", Double.NaN)
+            .takeIf { !it.isNaN() && it > 0.0 }
+            ?.toFloat()
+            ?: obj.optDouble("rating", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }?.toFloat()
+          val ageRating = obj.optString("contentRating", "").trim().ifEmpty { null }
+          val overview = obj.optString("summary", "").trim().replace(Regex("\\s+"), " ").ifEmpty { null }
+          val genreArr = obj.optJSONArray("Genre")
+          val genres = buildList {
+            if (genreArr != null) {
+              for (g in 0 until minOf(genreArr.length(), 3)) {
+                val tag = genreArr.optJSONObject(g)?.optString("tag", "")?.trim().orEmpty()
+                if (tag.isNotEmpty()) add(tag)
+              }
+            }
+          }
+          val artPath = obj.optString("art", "").trim()
+          val backdropUrl = if (artPath.isNotBlank()) {
+            "$baseUrl/photo/:/transcode?width=1920&height=1080&minSize=1&upscale=1&url=${URLEncoder.encode(artPath, "UTF-8")}&X-Plex-Token=${URLEncoder.encode(token, "UTF-8")}"
+          } else {
+            null
+          }
+          picks += SurprisePick(
+            itemId = id,
+            provider = MediaWallpaperProvider.PLEX,
+            title = title,
+            isShow = secType == "show",
+            year = year,
+            runtimeMinutes = runtimeMin,
+            rating = rating,
+            ageRating = ageRating,
+            genres = genres,
+            overview = overview,
+            backdropUrl = backdropUrl,
+          )
+        }
+      }
+      picks.shuffled().take(limit)
     }
   }
 
