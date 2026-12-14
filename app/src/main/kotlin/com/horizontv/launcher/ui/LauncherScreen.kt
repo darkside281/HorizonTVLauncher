@@ -1733,7 +1733,7 @@ fun LauncherScreen(
     if (renamingInput != null) {
       RenameTextDialog(
         title = "Name ${renamingInput.label}",
-        subtitle = "Give this HDMI / TV input a friendly device name (e.g. PS5, Fire TV, Apple TV)",
+        subtitle = "Give this HDMI / TV input a friendly device name (e.g. PS5, Xbox, Soundbar)",
         initialValue = state.settings.customTvInputLabels[renamingInput.id].orEmpty(),
         placeholder = "e.g. PlayStation 5, Fire TV, Sky Q",
         resetLabel = "Reset Name",
