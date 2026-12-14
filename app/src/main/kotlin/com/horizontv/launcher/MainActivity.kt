@@ -398,6 +398,9 @@ class MainActivity : ComponentActivity() {
           onToggleWeatherBackdrop = cb.onToggleWeatherBackdrop,
           onToggleWeatherAmbientMood = cb.onToggleWeatherAmbientMood,
           onToggleWeatherAmbientParticles = cb.onToggleWeatherAmbientParticles,
+          onToggleWeatherParticlesBottomOnly = cb.onToggleWeatherParticlesBottomOnly,
+          onToggleDevMode = cb.onToggleDevMode,
+          onSetDevWeatherPreview = cb.onSetDevWeatherPreview,
           onRefreshWeather = cb.onRefreshWeather,
           onToggle24HourClock = cb.onToggle24HourClock,
           onSetGridColumns = cb.onSetGridColumns,
@@ -446,6 +449,13 @@ class MainActivity : ComponentActivity() {
           onToggleLockHomeLayout = cb.onToggleLockHomeLayout,
           onSetHomeTileSize = cb.onSetHomeTileSize,
           onToggleMinimalistDockMode = cb.onToggleMinimalistDockMode,
+          onToggleFloatingGlassDock = cb.onToggleFloatingGlassDock,
+          onToggleSpotlightShelfEnabled = cb.onToggleSpotlightShelfEnabled,
+          onApplyHomeStylePreset = cb.onApplyHomeStylePreset,
+          onSelectSpotlightTab = cb.onSelectSpotlightTab,
+          onOpenRenameTvInput = cb.onOpenRenameTvInput,
+          onCloseRenameTvInput = cb.onCloseRenameTvInput,
+          onSaveTvInputLabel = cb.onSaveTvInputLabel,
           onSetMinimalistDockMode = cb.onSetMinimalistDockMode,
           onSet24HourClock = cb.onSet24HourClock,
           onOpenSetupWizard = cb.onOpenSetupWizard,
@@ -633,6 +643,9 @@ class MainActivity : ComponentActivity() {
     val onToggleWeatherBackdrop = vm::toggleWeatherBackdrop
     val onToggleWeatherAmbientMood = vm::toggleWeatherAmbientMood
     val onToggleWeatherAmbientParticles = vm::toggleWeatherAmbientParticles
+    val onToggleWeatherParticlesBottomOnly = vm::toggleWeatherParticlesBottomOnly
+    val onToggleDevMode = vm::toggleDevMode
+    val onSetDevWeatherPreview = vm::setDevWeatherPreview
     val onRefreshWeather = vm::refreshWeather
     val onToggle24HourClock = vm::toggle24HourClock
     val onSetGridColumns = vm::setGridColumns
@@ -681,6 +694,13 @@ class MainActivity : ComponentActivity() {
     val onToggleLockHomeLayout = vm::toggleLockHomeLayout
     val onSetHomeTileSize = vm::setHomeTileSize
     val onToggleMinimalistDockMode = vm::toggleMinimalistDockMode
+    val onToggleFloatingGlassDock = vm::toggleFloatingGlassDock
+    val onToggleSpotlightShelfEnabled = vm::toggleSpotlightShelfEnabled
+    val onApplyHomeStylePreset = vm::applyHomeStylePreset
+    val onSelectSpotlightTab = vm::selectSpotlightTab
+    val onOpenRenameTvInput = vm::openRenameTvInput
+    val onCloseRenameTvInput = vm::closeRenameTvInput
+    val onSaveTvInputLabel = vm::saveTvInputLabel
     val onSetMinimalistDockMode = vm::setMinimalistDockMode
     val onSet24HourClock = vm::set24HourClock
     val onOpenSetupWizard = vm::openSetupWizard

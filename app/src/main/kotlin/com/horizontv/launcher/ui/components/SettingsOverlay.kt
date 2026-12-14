@@ -186,6 +186,11 @@ fun SettingsOverlay(
   onToggleWeatherBackdrop: () -> Unit,
   onToggleWeatherAmbientMood: () -> Unit = {},
   onToggleWeatherAmbientParticles: () -> Unit = {},
+  onToggleWeatherParticlesBottomOnly: () -> Unit = {},
+  devModeEnabled: Boolean = false,
+  devWeatherPreview: WeatherCondition? = null,
+  onToggleDevMode: () -> Unit = {},
+  onSetDevWeatherPreview: (WeatherCondition?) -> Unit = {},
   onRefreshWeather: () -> Unit,
   onOpenSelfAppInfo: () -> Unit,
   onToggleShowSearchBar: () -> Unit,
@@ -215,6 +220,9 @@ fun SettingsOverlay(
   onToggleLockHomeLayout: () -> Unit,
   onSetHomeTileSize: (String) -> Unit,
   onToggleMinimalistDockMode: () -> Unit = {},
+  onToggleFloatingGlassDock: () -> Unit = {},
+  onToggleSpotlightShelfEnabled: () -> Unit = {},
+  onApplyHomeStylePreset: (String) -> Unit = {},
   onSetTileOpacity: (Float) -> Unit = {},
   onSetTileSpacing: (String) -> Unit = {},
   onSetTileCornerStyle: (String) -> Unit = {},
@@ -271,7 +279,8 @@ fun SettingsOverlay(
 ) {
   val isAdvancedMode = settings.settingsAdvancedMode
   var drilledCategory by remember { mutableStateOf<SettingsCategory?>(null) }
-  var activeHomeSection by remember { mutableStateOf(0) } // 0 = Rows & Tiles, 1 = Clock & All Apps
+  var activeHomeSection by remember { mutableStateOf(0) } // 0 = Rows & Folders, 1 = Media & Discovery, 2 = All Apps
+  var activeAppearanceSection by remember { mutableStateOf(0) } // 0 = Theme & Colors, 1 = Dock & Tiles, 2 = Clock & Header
   var activeSearchSection by remember { mutableStateOf(0) } // 0 = General, 1 = Region & Ratings, 2 = My Services, 3 = Apps
   var activeWallpaperSection by remember { mutableStateOf(0) } // 0 = Source & Libraries, 1 = Slideshow & Display
   var activeScreensaverSection by remember { mutableStateOf(0) } // 0 = Mode & Timing, 1 = Display & Overlays
@@ -546,6 +555,7 @@ fun SettingsOverlay(
             activeSearchSection,
             activeWallpaperSection,
             activeScreensaverSection,
+            activeAppearanceSection,
           ) {
             detailScroll.scrollTo(0)
           }
@@ -559,58 +569,55 @@ fun SettingsOverlay(
           ) {
             if (currentCategory == null && !isAdvancedMode) {
               // ══════════════════════════════════════════════════
-              // EASY MODE — Spacious Essentials + Live Preview
+              // EASY MODE — Clean Essentials + 1-Click Presets
               // ══════════════════════════════════════════════════
-              SettingsToggleRow(
-                title = "Minimalist Bottom-Dock",
-                subtitle = "Keep artwork open with a single bottom dock row",
-                checked = settings.minimalistDockMode,
-                accent = accent,
-                onClick = onToggleMinimalistDockMode,
-                modifier = Modifier.focusRequester(rootEntryRequester),
-              )
-
-              SettingsToggleRow(
-                title = "Continue Watching Row",
-                subtitle = "Resume movies & next episodes from Jellyfin, Plex or Emby",
-                checked = settings.showContinueWatchingRow,
-                accent = accent,
-                onClick = onToggleShowContinueWatchingRow,
-              )
-
-              if (settings.showContinueWatchingRow) {
-                SettingsToggleRow(
-                  title = "Dynamic Fanart on Hover",
-                  subtitle = "Crossfade wallpaper to hovered Continue Watching title",
-                  checked = settings.continueWatchingHoverBackdrop,
-                  accent = accent,
-                  onClick = onToggleContinueWatchingHoverBackdrop,
-                )
-
-                SettingsToggleRow(
-                  title = "Separate Movies & TV Rows",
-                  subtitle = "Split Continue Watching into dedicated Movies and TV Shows rows",
-                  checked = settings.separateContinueWatchingByType,
-                  accent = accent,
-                  onClick = onToggleSeparateContinueWatchingByType,
-                )
+              val activePreset = when {
+                settings.clockStyle == ClockStyle.THEATER.id -> "theater"
+                settings.spotlightShelfEnabled && settings.floatingGlassDock -> "editorial"
+                settings.floatingGlassDock && settings.clockStyle == ClockStyle.PILL.id -> "skypill"
+                settings.clockStyle == ClockStyle.ANDROID_TV.id && !settings.spotlightShelfEnabled -> "androidtv"
+                settings.floatingGlassDock && !settings.spotlightShelfEnabled -> "cinema"
+                else -> "classic"
               }
-
-              SettingsToggleRow(
-                title = "Trending on Your Services",
-                subtitle = "Ad-free popular titles from your selected streaming apps",
-                checked = settings.showTrendingRow,
-                accent = accent,
-                onClick = onToggleShowTrendingRow,
-              )
-
-              SettingsToggleRow(
-                title = "Movie Night Picker Button",
-                subtitle = "Add a 🎲 Surprise Me button in the top bar",
-                checked = settings.showSurpriseMeButton,
-                accent = accent,
-                onClick = onToggleShowSurpriseMeButton,
-              )
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White.copy(alpha = 0.06f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Column(
+                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Text(
+                    text = "Home Theme",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                  )
+                  listOf(
+                    listOf("classic" to "Horizon Classic", "cinema" to "Cinema Glass"),
+                    listOf("editorial" to "Editorial", "skypill" to "Sky Pill"),
+                    listOf("androidtv" to "Android TV", "theater" to "Theater Hero"),
+                  ).forEachIndexed { rowIdx, pair ->
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      pair.forEachIndexed { colIdx, (presetId, label) ->
+                        SelectablePill(
+                          label = label,
+                          selected = activePreset == presetId,
+                          accent = accent,
+                          onClick = { onApplyHomeStylePreset(presetId) },
+                          modifier = Modifier
+                            .weight(1f)
+                            .then(if (rowIdx == 0 && colIdx == 0) Modifier.focusRequester(rootEntryRequester) else Modifier),
+                        )
+                      }
+                    }
+                  }
+                }
+              }
 
               // Inline Tile Size Picker (Live Preview!)
               Surface(
@@ -793,6 +800,8 @@ fun SettingsOverlay(
                     onDeleteFolder = onDeleteFolder,
                     onSetHomeTileSize = onSetHomeTileSize,
                     onToggleMinimalistDockMode = onToggleMinimalistDockMode,
+                    onToggleFloatingGlassDock = onToggleFloatingGlassDock,
+                    onToggleSpotlightShelfEnabled = onToggleSpotlightShelfEnabled,
                     onSetTileOpacity = onSetTileOpacity,
                     onSetTileSpacing = onSetTileSpacing,
                     onSetTileCornerStyle = onSetTileCornerStyle,
@@ -920,6 +929,10 @@ fun SettingsOverlay(
                     onToggleWeatherBackdrop = onToggleWeatherBackdrop,
                     onToggleWeatherAmbientMood = onToggleWeatherAmbientMood,
                     onToggleWeatherAmbientParticles = onToggleWeatherAmbientParticles,
+                    onToggleWeatherParticlesBottomOnly = onToggleWeatherParticlesBottomOnly,
+                    devModeEnabled = devModeEnabled,
+                    devWeatherPreview = devWeatherPreview,
+                    onSetDevWeatherPreview = onSetDevWeatherPreview,
                     onRefreshWeather = onRefreshWeather,
                     onOpenSelfAppInfo = onOpenSelfAppInfo,
                   )
@@ -929,10 +942,29 @@ fun SettingsOverlay(
                   SettingsAppearancePane(
                     settings = settings,
                     accent = accent,
+                    activeAppearanceSection = activeAppearanceSection,
+                    onSelectAppearanceSection = { activeAppearanceSection = it },
                     rightPaneEntryRequester = rightPaneEntryRequester,
                     activeTabRequester = activeTabRequester,
                     onSelectTheme = onSelectTheme,
                     onSelectAccent = onSelectAccent,
+                    onApplyHomeStylePreset = onApplyHomeStylePreset,
+                    onToggleMinimalistDockMode = onToggleMinimalistDockMode,
+                    onToggleFloatingGlassDock = onToggleFloatingGlassDock,
+                    onToggleSpotlightShelfEnabled = onToggleSpotlightShelfEnabled,
+                    onSetHomeTileSize = onSetHomeTileSize,
+                    onSetTileOpacity = onSetTileOpacity,
+                    onSetTileSpacing = onSetTileSpacing,
+                    onSetTileCornerStyle = onSetTileCornerStyle,
+                    onSetTileFocusStyle = onSetTileFocusStyle,
+                    onToggleShowTileTitles = onToggleShowTileTitles,
+                    onToggleShowAddAppTile = onToggleShowAddAppTile,
+                    onSetClockStyle = onSetClockStyle,
+                    onSetClockFontStyle = onSetClockFontStyle,
+                    onSetClockFontWeight = onSetClockFontWeight,
+                    onToggleShowClock = onToggleShowClock,
+                    onToggle24HourClock = onToggle24HourClock,
+                    onToggleShowDate = onToggleShowDate,
                   )
                 }
 
@@ -956,6 +988,10 @@ fun SettingsOverlay(
                     onRestoreConfig = onRestoreConfig,
                     onResetToDefaults = onResetToDefaults,
                     onUnhideApp = onUnhideApp,
+                    devModeEnabled = devModeEnabled,
+                    devWeatherPreview = devWeatherPreview,
+                    onToggleDevMode = onToggleDevMode,
+                    onSetDevWeatherPreview = onSetDevWeatherPreview,
                   )
                 }
 
@@ -1158,6 +1194,9 @@ private fun SettingsHomePane(
   onDeleteFolder: (String) -> Unit = {},
   onSetHomeTileSize: (String) -> Unit,
   onToggleMinimalistDockMode: () -> Unit,
+  onToggleFloatingGlassDock: () -> Unit = {},
+  onToggleSpotlightShelfEnabled: () -> Unit = {},
+  onApplyHomeStylePreset: (String) -> Unit = {},
   onSetTileOpacity: (Float) -> Unit,
   onSetTileSpacing: (String) -> Unit,
   onSetTileCornerStyle: (String) -> Unit,
@@ -1183,10 +1222,9 @@ private fun SettingsHomePane(
   onSetGridColumns: (Int) -> Unit,
 ) {
   val homeTabs = listOf(
-    0 to "Rows",
-    1 to "Tile Style",
-    2 to "Clock & Header",
-    3 to "All Apps",
+    0 to "Rows & Folders",
+    1 to "Media & Discovery",
+    2 to "All Apps",
   )
   Row(
     modifier = Modifier.fillMaxWidth(),
@@ -1215,53 +1253,6 @@ private fun SettingsHomePane(
 
   when (activeHomeSection) {
     0 -> {
-      SettingsToggleRow(
-        title = "Show Continue Watching Row",
-        subtitle = when {
-          settings.isJellyfinConfigured -> "Pull in-progress movies & next episodes from Jellyfin"
-          settings.isPlexConfigured -> "Pull in-progress movies & next episodes from Plex"
-          settings.isEmbyConfigured -> "Pull in-progress movies & next episodes from Emby"
-          else -> "Connect Jellyfin, Plex, or Emby under Wallpapers to populate this row"
-        },
-        checked = settings.showContinueWatchingRow,
-        accent = accent,
-        onClick = onToggleShowContinueWatchingRow,
-        modifier = Modifier.focusProperties { left = activeTabRequester },
-      )
-
-      if (settings.showContinueWatchingRow) {
-        SettingsToggleRow(
-          title = "Dynamic Fanart on Hover",
-          subtitle = "Crossfade the Home wallpaper to the hovered movie or show's fanart while browsing Continue Watching",
-          checked = settings.continueWatchingHoverBackdrop,
-          accent = accent,
-          onClick = onToggleContinueWatchingHoverBackdrop,
-          modifier = Modifier.focusProperties { left = activeTabRequester },
-        )
-
-        SettingsToggleRow(
-          title = "Separate Movies & TV Rows",
-          subtitle = "Split Continue Watching into separate Movies and TV Shows rows",
-          checked = settings.separateContinueWatchingByType,
-          accent = accent,
-          onClick = onToggleSeparateContinueWatchingByType,
-          modifier = Modifier.focusProperties { left = activeTabRequester },
-        )
-      }
-
-      SettingsToggleRow(
-        title = "Show Trending on Your Services Row",
-        subtitle = if (settings.showTrendingRow) {
-          "Showing popular titles for ${settings.justWatchServices.size} services (${settings.justWatchRegion}) — edit under Search"
-        } else {
-          "Ad-free popular titles from your selected JustWatch streaming services"
-        },
-        checked = settings.showTrendingRow,
-        accent = accent,
-        onClick = onToggleShowTrendingRow,
-        modifier = Modifier.focusProperties { left = activeTabRequester },
-      )
-
       SettingsToggleRow(
         title = "Lock Home Layout",
         subtitle = if (settings.lockHomeLayout) {
@@ -1331,145 +1322,55 @@ private fun SettingsHomePane(
     }
 
     1 -> {
+      SettingsFieldLabel("Continue Watching (Jellyfin / Plex / Emby)")
       SettingsToggleRow(
-        title = "Minimalist Bottom-Dock Mode",
-        subtitle = if (settings.minimalistDockMode) {
-          "Enabled — pushes dock lower & hides primary row title for full-bleed artwork"
-        } else {
-          "Off — standard dock position with row header"
+        title = "Show Continue Watching Row",
+        subtitle = when {
+          settings.isJellyfinConfigured -> "Pull in-progress movies & next episodes from Jellyfin"
+          settings.isPlexConfigured -> "Pull in-progress movies & next episodes from Plex"
+          settings.isEmbyConfigured -> "Pull in-progress movies & next episodes from Emby"
+          else -> "Connect Jellyfin, Plex, or Emby under Wallpapers to populate this row"
         },
-        checked = settings.minimalistDockMode,
+        checked = settings.showContinueWatchingRow,
         accent = accent,
-        onClick = onToggleMinimalistDockMode,
+        onClick = onToggleShowContinueWatchingRow,
         modifier = Modifier.focusProperties { left = activeTabRequester },
       )
 
-      SettingsFieldLabel("Tile Size")
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        HomeTileSize.entries.forEachIndexed { idx, tileSize ->
-          SelectablePill(
-            label = tileSize.label,
-            selected = HomeTileSize.fromId(settings.homeTileSize) == tileSize,
-            accent = accent,
-            onClick = { onSetHomeTileSize(tileSize.id) },
-            modifier = Modifier
-              .weight(1f)
-              .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
-          )
-        }
-      }
-
-      SettingsFieldLabel("Corner Roundness")
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        TileCornerStyle.entries.forEachIndexed { idx, corner ->
-          SelectablePill(
-            label = corner.label,
-            selected = TileCornerStyle.fromId(settings.tileCornerStyle) == corner,
-            accent = accent,
-            onClick = { onSetTileCornerStyle(corner.id) },
-            modifier = Modifier
-              .weight(1f)
-              .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
-          )
-        }
-      }
-
-      SettingsFieldLabel("Focus Border Style")
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        TileFocusStyle.entries.forEachIndexed { idx, focus ->
-          SelectablePill(
-            label = focus.label,
-            selected = TileFocusStyle.fromId(settings.tileFocusStyle) == focus,
-            accent = accent,
-            onClick = { onSetTileFocusStyle(focus.id) },
-            modifier = Modifier
-              .weight(1f)
-              .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
-          )
-        }
-      }
-
-      SettingsFieldLabel("Tile Spacing")
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        HomeTileSpacing.entries.forEachIndexed { idx, spacing ->
-          SelectablePill(
-            label = spacing.label,
-            selected = HomeTileSpacing.fromId(settings.tileSpacing) == spacing,
-            accent = accent,
-            onClick = { onSetTileSpacing(spacing.id) },
-            modifier = Modifier
-              .weight(1f)
-              .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
-          )
-        }
-      }
-
-      SettingsFieldLabel("Tile Opacity (Unfocused)")
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        listOf(
-          1.0f to "100%",
-          0.85f to "85%",
-          0.70f to "70%",
-          0.55f to "55%",
-          0.40f to "40%",
-        ).forEachIndexed { idx, (alpha, label) ->
-          SelectablePill(
-            label = label,
-            selected = kotlin.math.abs(settings.tileOpacity - alpha) < 0.04f,
-            accent = accent,
-            onClick = { onSetTileOpacity(alpha) },
-            modifier = Modifier
-              .weight(1f)
-              .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
-          )
-        }
-      }
-
-      SettingsToggleRow(
-        title = "Show App Titles Under Tiles",
-        subtitle = if (settings.showTileTitles) {
-          "Shown — display app names underneath each tile"
-        } else {
-          "Hidden — clean artwork-only tiles with no text underneath"
-        },
-        checked = settings.showTileTitles,
-        accent = accent,
-        onClick = onToggleShowTileTitles,
-        modifier = Modifier.focusProperties { left = activeTabRequester },
-      )
-
-      if (!settings.lockHomeLayout) {
+      if (settings.showContinueWatchingRow) {
         SettingsToggleRow(
-          title = "Show \"+ Add App\" Tile on Rows",
-          subtitle = if (settings.showAddAppTile) {
-            "Enabled — show the + Add App tile at the end of each row"
-          } else {
-            "Hidden — use Rows tab or Hold OK to edit row apps"
-          },
-          checked = settings.showAddAppTile,
+          title = "Dynamic Fanart on Hover",
+          subtitle = "Crossfade the Home wallpaper to the hovered movie or show's fanart while browsing Continue Watching",
+          checked = settings.continueWatchingHoverBackdrop,
           accent = accent,
-          onClick = onToggleShowAddAppTile,
+          onClick = onToggleContinueWatchingHoverBackdrop,
+          modifier = Modifier.focusProperties { left = activeTabRequester },
+        )
+
+        SettingsToggleRow(
+          title = "Separate Movies & TV Rows",
+          subtitle = "Split Continue Watching into separate Movies and TV Shows rows",
+          checked = settings.separateContinueWatchingByType,
+          accent = accent,
+          onClick = onToggleSeparateContinueWatchingByType,
           modifier = Modifier.focusProperties { left = activeTabRequester },
         )
       }
-    }
 
-    2 -> {
+      SettingsFieldLabel("Streaming Discovery & Quick Tools")
+      SettingsToggleRow(
+        title = "Show Trending on Your Services Row",
+        subtitle = if (settings.showTrendingRow) {
+          "Showing popular titles for ${settings.justWatchServices.size} services (${settings.justWatchRegion}) — edit under Search"
+        } else {
+          "Ad-free popular titles from your selected JustWatch streaming services"
+        },
+        checked = settings.showTrendingRow,
+        accent = accent,
+        onClick = onToggleShowTrendingRow,
+        modifier = Modifier.focusProperties { left = activeTabRequester },
+      )
+
       SettingsToggleRow(
         title = "Show Movie Night Picker (Surprise Me)",
         subtitle = "Add a 🎲 button in the top bar to pick a random unwatched Movie or TV Show",
@@ -1499,89 +1400,6 @@ private fun SettingsHomePane(
           }
         }
       }
-
-      SettingsToggleRow(
-        title = "Show Clock",
-        subtitle = if (settings.showClock) "Clock shown in the Home header" else "Clock hidden",
-        checked = settings.showClock,
-        accent = accent,
-        onClick = onToggleShowClock,
-        modifier = Modifier.focusProperties { left = activeTabRequester },
-      )
-
-      if (settings.showClock) {
-        SettingsFieldLabel("Clock Layout Style")
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          ClockStyle.entries.forEachIndexed { idx, style ->
-            SelectablePill(
-              label = style.label,
-              selected = ClockStyle.fromId(settings.clockStyle) == style,
-              accent = accent,
-              onClick = { onSetClockStyle(style.id) },
-              modifier = Modifier
-                .weight(1f)
-                .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
-            )
-          }
-        }
-
-        SettingsFieldLabel("Clock Font Style")
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          ClockFontStyle.entries.forEachIndexed { idx, font ->
-            SelectablePill(
-              label = font.label,
-              selected = ClockFontStyle.fromId(settings.clockFontStyle) == font,
-              accent = accent,
-              onClick = { onSetClockFontStyle(font.id) },
-              modifier = Modifier
-                .weight(1f)
-                .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
-            )
-          }
-        }
-
-        SettingsFieldLabel("Clock Font Weight")
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          ClockFontWeight.entries.forEachIndexed { idx, weight ->
-            SelectablePill(
-              label = weight.label,
-              selected = ClockFontWeight.fromId(settings.clockFontWeight) == weight,
-              accent = accent,
-              onClick = { onSetClockFontWeight(weight.id) },
-              modifier = Modifier
-                .weight(1f)
-                .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
-            )
-          }
-        }
-
-        SettingsToggleRow(
-          title = "24-Hour Clock",
-          subtitle = if (settings.use24HourClock) "22:45 format (24-hour)" else "10:45 PM format (12-hour)",
-          checked = settings.use24HourClock,
-          accent = accent,
-          onClick = onToggle24HourClock,
-          modifier = Modifier.focusProperties { left = activeTabRequester },
-        )
-      }
-
-      SettingsToggleRow(
-        title = "Show Date",
-        subtitle = if (settings.showDate) "Day, date & month shown with clock" else "Date hidden",
-        checked = settings.showDate,
-        accent = accent,
-        onClick = onToggleShowDate,
-        modifier = Modifier.focusProperties { left = activeTabRequester },
-      )
 
       SettingsToggleRow(
         title = "Show TV Inputs (HDMI) Button",
@@ -2831,6 +2649,10 @@ private fun SettingsWeatherPane(
   onToggleWeatherBackdrop: () -> Unit,
   onToggleWeatherAmbientMood: () -> Unit = {},
   onToggleWeatherAmbientParticles: () -> Unit = {},
+  onToggleWeatherParticlesBottomOnly: () -> Unit = {},
+  devModeEnabled: Boolean = false,
+  devWeatherPreview: WeatherCondition? = null,
+  onSetDevWeatherPreview: (WeatherCondition?) -> Unit = {},
   onRefreshWeather: () -> Unit,
   onOpenSelfAppInfo: () -> Unit,
 ) {
@@ -2982,12 +2804,35 @@ private fun SettingsWeatherPane(
 
       if (settings.weatherAmbientMood) {
         SettingsToggleRow(
-          title = "Ambient Weather Particles",
-          subtitle = "Subtle GPU-drawn falling snow, rain shimmer, or warm ambient motes",
+          title = "Ambient Weather Effects",
+          subtitle = "GPU-drawn falling rain, snow, storm lightning, drifting clouds, or sun glow",
           checked = settings.weatherAmbientParticles,
           accent = accent,
           onClick = onToggleWeatherAmbientParticles,
           modifier = Modifier.focusProperties { left = activeTabRequester },
+        )
+        if (settings.weatherAmbientParticles) {
+          SettingsToggleRow(
+            title = "Effects on Bottom Area Only",
+            subtitle = if (settings.weatherParticlesBottomOnly) {
+              "Bottom Dock Area — keeps the upper wallpaper completely clear"
+            } else {
+              "Full Screen — effects span the entire Home background"
+            },
+            checked = settings.weatherParticlesBottomOnly,
+            accent = accent,
+            onClick = onToggleWeatherParticlesBottomOnly,
+            modifier = Modifier.focusProperties { left = activeTabRequester },
+          )
+        }
+      }
+
+      if (devModeEnabled) {
+        DevWeatherEffectTester(
+          selectedCondition = devWeatherPreview,
+          accent = accent,
+          activeTabRequester = activeTabRequester,
+          onSelect = onSetDevWeatherPreview,
         )
       }
 
@@ -3035,56 +2880,404 @@ private fun SettingsWeatherPane(
 private fun SettingsAppearancePane(
   settings: LauncherSettings,
   accent: AccentPreset,
+  activeAppearanceSection: Int,
+  onSelectAppearanceSection: (Int) -> Unit,
   rightPaneEntryRequester: FocusRequester,
   activeTabRequester: FocusRequester,
   onSelectTheme: (String) -> Unit,
   onSelectAccent: (String) -> Unit,
+  onApplyHomeStylePreset: (String) -> Unit,
+  onToggleMinimalistDockMode: () -> Unit,
+  onToggleFloatingGlassDock: () -> Unit,
+  onToggleSpotlightShelfEnabled: () -> Unit,
+  onSetHomeTileSize: (String) -> Unit,
+  onSetTileOpacity: (Float) -> Unit,
+  onSetTileSpacing: (String) -> Unit,
+  onSetTileCornerStyle: (String) -> Unit,
+  onSetTileFocusStyle: (String) -> Unit,
+  onToggleShowTileTitles: () -> Unit,
+  onToggleShowAddAppTile: () -> Unit,
+  onSetClockStyle: (String) -> Unit,
+  onSetClockFontStyle: (String) -> Unit,
+  onSetClockFontWeight: (String) -> Unit,
+  onToggleShowClock: () -> Unit,
+  onToggle24HourClock: () -> Unit,
+  onToggleShowDate: () -> Unit,
 ) {
-  SettingsFieldLabel("Ambient Background Themes")
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    LauncherPalettes.themes.chunked(3).forEachIndexed { rowIdx, rowThemes ->
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        rowThemes.forEachIndexed { colIdx, theme ->
-          val isSelected = !settings.jellyfinEnabled &&
-            settings.customWallpaperUri == null &&
-            settings.themeId == theme.id
-          ThemeSwatchCard(
-            name = theme.name,
-            colors = listOf(theme.baseColor, theme.topGlow, theme.bottomGlow),
-            isSelected = isSelected,
-            accent = accent,
-            onClick = { onSelectTheme(theme.id) },
-            modifier = Modifier
-              .weight(1f)
-              .then(if (rowIdx == 0 && colIdx == 0) Modifier.focusRequester(rightPaneEntryRequester) else Modifier)
-              .then(if (colIdx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
-          )
-        }
-      }
+  val appearanceTabs = listOf(
+    0 to "Theme & Colors",
+    1 to "Dock & Tiles",
+    2 to "Clock & Header",
+  )
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    appearanceTabs.forEachIndexed { idx, (tabIdx, label) ->
+      SelectablePill(
+        label = label,
+        selected = activeAppearanceSection == tabIdx,
+        accent = accent,
+        onClick = { onSelectAppearanceSection(tabIdx) },
+        modifier = Modifier
+          .weight(1f)
+          .then(
+            if (idx == 0) {
+              Modifier
+                .focusRequester(rightPaneEntryRequester)
+                .focusProperties { left = activeTabRequester }
+            } else {
+              Modifier
+            },
+          ),
+      )
     }
   }
 
-  SettingsFieldLabel("Accent Color")
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    LauncherPalettes.accents.chunked(3).forEach { rowAccents ->
+  when (activeAppearanceSection) {
+    0 -> {
+      SettingsFieldLabel("Ambient Background Themes")
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LauncherPalettes.themes.chunked(3).forEach { rowThemes ->
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            rowThemes.forEachIndexed { colIdx, theme ->
+              val isSelected = !settings.jellyfinEnabled &&
+                settings.customWallpaperUri == null &&
+                settings.themeId == theme.id
+              ThemeSwatchCard(
+                name = theme.name,
+                colors = listOf(theme.baseColor, theme.topGlow, theme.bottomGlow),
+                isSelected = isSelected,
+                accent = accent,
+                onClick = { onSelectTheme(theme.id) },
+                modifier = Modifier
+                  .weight(1f)
+                  .then(if (colIdx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+              )
+            }
+          }
+        }
+      }
+
+      SettingsFieldLabel("Accent Color")
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LauncherPalettes.accents.chunked(3).forEach { rowAccents ->
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            rowAccents.forEachIndexed { colIdx, preset ->
+              AccentSwatchChip(
+                preset = preset,
+                isSelected = settings.accentId == preset.id,
+                onClick = { onSelectAccent(preset.id) },
+                modifier = Modifier
+                  .weight(1f)
+                  .then(if (colIdx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+              )
+            }
+          }
+        }
+      }
+    }
+
+    1 -> {
+      val activePreset = when {
+        settings.clockStyle == ClockStyle.THEATER.id -> "theater"
+        settings.spotlightShelfEnabled && settings.floatingGlassDock -> "editorial"
+        settings.floatingGlassDock && settings.clockStyle == ClockStyle.PILL.id -> "skypill"
+        settings.clockStyle == ClockStyle.ANDROID_TV.id && !settings.spotlightShelfEnabled -> "androidtv"
+        settings.floatingGlassDock && !settings.spotlightShelfEnabled -> "cinema"
+        else -> "classic"
+      }
+      SettingsFieldLabel("1-Click Home Theme")
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+          listOf("classic" to "Horizon Classic", "cinema" to "Cinema Glass"),
+          listOf("editorial" to "Editorial", "skypill" to "Sky Pill"),
+          listOf("androidtv" to "Android TV", "theater" to "Theater Hero"),
+        ).forEach { pair ->
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            pair.forEachIndexed { colIdx, (presetId, label) ->
+              SelectablePill(
+                label = label,
+                selected = activePreset == presetId,
+                accent = accent,
+                onClick = { onApplyHomeStylePreset(presetId) },
+                modifier = Modifier
+                  .weight(1f)
+                  .then(if (colIdx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+              )
+            }
+          }
+        }
+      }
+
+      SettingsFieldLabel("Dock & Layout Toggles")
+      SettingsToggleRow(
+        title = "Editorial Spotlight Shelf",
+        subtitle = if (settings.spotlightShelfEnabled) {
+          "On — expanding 16:9 hero & vertical posters in the center (Continue / Trending)"
+        } else {
+          "Off — classic open wallpaper hero"
+        },
+        checked = settings.spotlightShelfEnabled,
+        accent = accent,
+        onClick = onToggleSpotlightShelfEnabled,
+        modifier = Modifier.focusProperties { left = activeTabRequester },
+      )
+
+      SettingsToggleRow(
+        title = "Floating Frosted-Glass Dock",
+        subtitle = if (settings.floatingGlassDock) {
+          "On — wraps the bottom app dock in a rounded translucent glass capsule"
+        } else {
+          "Off — classic edge-to-edge dock"
+        },
+        checked = settings.floatingGlassDock,
+        accent = accent,
+        onClick = onToggleFloatingGlassDock,
+        modifier = Modifier.focusProperties { left = activeTabRequester },
+      )
+
+      SettingsToggleRow(
+        title = "Minimalist Bottom-Dock Mode",
+        subtitle = if (settings.minimalistDockMode) {
+          "Enabled — pushes dock lower & hides primary row title for full-bleed artwork"
+        } else {
+          "Off — standard dock position with row header"
+        },
+        checked = settings.minimalistDockMode,
+        accent = accent,
+        onClick = onToggleMinimalistDockMode,
+        modifier = Modifier.focusProperties { left = activeTabRequester },
+      )
+
+      SettingsFieldLabel("Tile Size")
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        rowAccents.forEachIndexed { colIdx, preset ->
-          AccentSwatchChip(
-            preset = preset,
-            isSelected = settings.accentId == preset.id,
-            onClick = { onSelectAccent(preset.id) },
+        HomeTileSize.entries.forEachIndexed { idx, tileSize ->
+          SelectablePill(
+            label = tileSize.label,
+            selected = HomeTileSize.fromId(settings.homeTileSize) == tileSize,
+            accent = accent,
+            onClick = { onSetHomeTileSize(tileSize.id) },
             modifier = Modifier
               .weight(1f)
-              .then(if (colIdx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+              .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
           )
         }
       }
+
+      SettingsFieldLabel("Corner Roundness")
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        TileCornerStyle.entries.forEachIndexed { idx, corner ->
+          SelectablePill(
+            label = corner.label,
+            selected = TileCornerStyle.fromId(settings.tileCornerStyle) == corner,
+            accent = accent,
+            onClick = { onSetTileCornerStyle(corner.id) },
+            modifier = Modifier
+              .weight(1f)
+              .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+          )
+        }
+      }
+
+      SettingsFieldLabel("Focus Border Style")
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TileFocusStyle.entries.chunked(2).forEach { rowItems ->
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            rowItems.forEachIndexed { colIdx, focus ->
+              SelectablePill(
+                label = focus.label,
+                selected = TileFocusStyle.fromId(settings.tileFocusStyle) == focus,
+                accent = accent,
+                onClick = { onSetTileFocusStyle(focus.id) },
+                modifier = Modifier
+                  .weight(1f)
+                  .then(if (colIdx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+              )
+            }
+          }
+        }
+      }
+
+      SettingsFieldLabel("Tile Spacing")
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        HomeTileSpacing.entries.forEachIndexed { idx, spacing ->
+          SelectablePill(
+            label = spacing.label,
+            selected = HomeTileSpacing.fromId(settings.tileSpacing) == spacing,
+            accent = accent,
+            onClick = { onSetTileSpacing(spacing.id) },
+            modifier = Modifier
+              .weight(1f)
+              .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+          )
+        }
+      }
+
+      SettingsFieldLabel("Tile Opacity (Unfocused)")
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        listOf(
+          1.0f to "100%",
+          0.90f to "90%",
+          0.80f to "80%",
+          0.65f to "65%",
+          0.50f to "50%",
+        ).forEachIndexed { idx, (alpha, label) ->
+          SelectablePill(
+            label = label,
+            selected = kotlin.math.abs(settings.tileOpacity - alpha) < 0.04f,
+            accent = accent,
+            onClick = { onSetTileOpacity(alpha) },
+            modifier = Modifier
+              .weight(1f)
+              .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+          )
+        }
+      }
+
+      SettingsToggleRow(
+        title = "Show App Titles Under Tiles",
+        subtitle = if (settings.showTileTitles) {
+          "Shown — display app names underneath each tile"
+        } else {
+          "Hidden — clean artwork-only tiles with no text underneath"
+        },
+        checked = settings.showTileTitles,
+        accent = accent,
+        onClick = onToggleShowTileTitles,
+        modifier = Modifier.focusProperties { left = activeTabRequester },
+      )
+
+      if (!settings.lockHomeLayout) {
+        SettingsToggleRow(
+          title = "Show \"+ Add App\" Tile on Rows",
+          subtitle = if (settings.showAddAppTile) {
+            "Enabled — show the + Add App tile at the end of each row"
+          } else {
+            "Hidden — use Home → Rows or Hold OK to edit row apps"
+          },
+          checked = settings.showAddAppTile,
+          accent = accent,
+          onClick = onToggleShowAddAppTile,
+          modifier = Modifier.focusProperties { left = activeTabRequester },
+        )
+      }
+    }
+
+    else -> {
+      SettingsToggleRow(
+        title = "Show Clock",
+        subtitle = if (settings.showClock) "Clock shown in the Home header" else "Clock hidden",
+        checked = settings.showClock,
+        accent = accent,
+        onClick = onToggleShowClock,
+        modifier = Modifier.focusProperties { left = activeTabRequester },
+      )
+
+      if (settings.showClock) {
+        SettingsFieldLabel("Clock Layout Style")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          ClockStyle.entries.chunked(3).forEach { rowStyles ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              rowStyles.forEachIndexed { colIdx, style ->
+                SelectablePill(
+                  label = style.label,
+                  selected = ClockStyle.fromId(settings.clockStyle) == style,
+                  accent = accent,
+                  onClick = { onSetClockStyle(style.id) },
+                  modifier = Modifier
+                    .weight(1f)
+                    .then(if (colIdx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+                )
+              }
+              if (rowStyles.size < 3) {
+                repeat(3 - rowStyles.size) { Spacer(Modifier.weight(1f)) }
+              }
+            }
+          }
+        }
+
+        SettingsFieldLabel("Clock Font Style")
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          ClockFontStyle.entries.forEachIndexed { idx, font ->
+            SelectablePill(
+              label = font.label,
+              selected = ClockFontStyle.fromId(settings.clockFontStyle) == font,
+              accent = accent,
+              onClick = { onSetClockFontStyle(font.id) },
+              modifier = Modifier
+                .weight(1f)
+                .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+            )
+          }
+        }
+
+        SettingsFieldLabel("Clock Font Weight")
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          ClockFontWeight.entries.forEachIndexed { idx, weight ->
+            SelectablePill(
+              label = weight.label,
+              selected = ClockFontWeight.fromId(settings.clockFontWeight) == weight,
+              accent = accent,
+              onClick = { onSetClockFontWeight(weight.id) },
+              modifier = Modifier
+                .weight(1f)
+                .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+            )
+          }
+        }
+
+        SettingsToggleRow(
+          title = "24-Hour Clock",
+          subtitle = if (settings.use24HourClock) "22:45 format (24-hour)" else "10:45 PM format (12-hour)",
+          checked = settings.use24HourClock,
+          accent = accent,
+          onClick = onToggle24HourClock,
+          modifier = Modifier.focusProperties { left = activeTabRequester },
+        )
+      }
+
+      SettingsToggleRow(
+        title = "Show Date",
+        subtitle = if (settings.showDate) "Day, date & month shown with clock" else "Date hidden",
+        checked = settings.showDate,
+        accent = accent,
+        onClick = onToggleShowDate,
+        modifier = Modifier.focusProperties { left = activeTabRequester },
+      )
     }
   }
 }
@@ -3109,6 +3302,10 @@ private fun SettingsSystemPane(
   onRestoreConfig: () -> Unit,
   onResetToDefaults: () -> Unit,
   onUnhideApp: (String) -> Unit,
+  devModeEnabled: Boolean = false,
+  devWeatherPreview: WeatherCondition? = null,
+  onToggleDevMode: () -> Unit = {},
+  onSetDevWeatherPreview: (WeatherCondition?) -> Unit = {},
 ) {
   SettingsFieldLabel("Quick Actions")
   SettingsActionChip(
@@ -3271,6 +3468,29 @@ private fun SettingsSystemPane(
         }
       }
     }
+  }
+
+  Spacer(modifier = Modifier.height(4.dp))
+  SettingsFieldLabel("Developer Mode")
+  SettingsToggleRow(
+    title = "Developer Mode",
+    subtitle = if (devModeEnabled) {
+      "Enabled — test weather effects live without waiting for local weather"
+    } else {
+      "Off — reveal live weather effect tester and diagnostic tools"
+    },
+    checked = devModeEnabled,
+    accent = accent,
+    onClick = onToggleDevMode,
+    modifier = Modifier.focusProperties { left = activeTabRequester },
+  )
+  if (devModeEnabled) {
+    DevWeatherEffectTester(
+      selectedCondition = devWeatherPreview,
+      accent = accent,
+      activeTabRequester = activeTabRequester,
+      onSelect = onSetDevWeatherPreview,
+    )
   }
 
   Spacer(modifier = Modifier.height(4.dp))
@@ -4447,6 +4667,64 @@ private fun HiddenAppRestoreRow(
           style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
           color = if (isFocused) accent.onPrimary else accent.primary,
         )
+      }
+    }
+  }
+}
+
+@Composable
+private fun DevWeatherEffectTester(
+  selectedCondition: WeatherCondition?,
+  accent: AccentPreset,
+  activeTabRequester: FocusRequester,
+  onSelect: (WeatherCondition?) -> Unit,
+) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = Color.White.copy(alpha = 0.05f),
+    border = BorderStroke(1.dp, accent.primary.copy(alpha = 0.35f)),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(
+      modifier = Modifier.padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Text(
+        text = "Preview Weather Effect (Live on Background)",
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        color = Color.White,
+      )
+      val options: List<Pair<WeatherCondition?, String>> = listOf(
+        null to "Live Weather",
+        WeatherCondition.CLEAR to "Clear",
+        WeatherCondition.PARTLY_CLOUDY to "Partly Cloudy",
+        WeatherCondition.CLOUDY to "Cloudy",
+        WeatherCondition.FOG to "Fog",
+        WeatherCondition.DRIZZLE to "Drizzle",
+        WeatherCondition.RAIN to "Rain",
+        WeatherCondition.SNOW to "Snow",
+        WeatherCondition.STORM to "Storm",
+      )
+      options.chunked(3).forEach { rowItems ->
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          rowItems.forEachIndexed { colIdx, (cond, label) ->
+            SelectablePill(
+              label = label,
+              selected = selectedCondition == cond,
+              accent = accent,
+              onClick = { onSelect(cond) },
+              modifier = Modifier
+                .weight(1f)
+                .then(if (colIdx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+            )
+          }
+          if (rowItems.size < 3) {
+            repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+          }
+        }
       }
     }
   }

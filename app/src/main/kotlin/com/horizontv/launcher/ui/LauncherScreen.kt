@@ -4,12 +4,15 @@ import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -53,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -92,6 +96,7 @@ import com.horizontv.launcher.model.ResolvedAppRow
 import com.horizontv.launcher.model.RowTileEntry
 import com.horizontv.launcher.model.ScreensaverMode
 import com.horizontv.launcher.model.SearchProviderFilter
+import com.horizontv.launcher.model.SpotlightShelfTab
 import com.horizontv.launcher.model.StreamingArtworkSource
 import com.horizontv.launcher.model.StreamingOffer
 import com.horizontv.launcher.model.StreamingSearchItem
@@ -101,6 +106,7 @@ import com.horizontv.launcher.model.SurpriseTypeFilter
 import com.horizontv.launcher.model.TrendingBrowserTab
 import com.horizontv.launcher.model.TvInputSource
 import com.horizontv.launcher.model.UpdateCheckSchedule
+import com.horizontv.launcher.model.WeatherCondition
 import com.horizontv.launcher.model.WeatherForecastSize
 import com.horizontv.launcher.model.WeatherIconStyle
 import com.horizontv.launcher.model.WeatherLocation
@@ -111,6 +117,7 @@ import com.horizontv.launcher.ui.components.AppActionDialog
 import com.horizontv.launcher.ui.components.AppGridTile
 import com.horizontv.launcher.ui.components.AppUpdateDialog
 import com.horizontv.launcher.ui.components.ContinueWatchingRowSection
+import com.horizontv.launcher.ui.components.EditorialSpotlightShelf
 import com.horizontv.launcher.ui.components.PinDialog
 import com.horizontv.launcher.ui.components.SetupWizardDialog
 import com.horizontv.launcher.ui.components.WebCompanionDialog
@@ -122,6 +129,7 @@ import com.horizontv.launcher.ui.components.LauncherTopBar
 import com.horizontv.launcher.ui.components.RenameTextDialog
 import com.horizontv.launcher.ui.components.ScreensaverOverlay
 import com.horizontv.launcher.ui.components.SettingsOverlay
+import com.horizontv.launcher.ui.components.TheaterHeroHome
 import com.horizontv.launcher.ui.components.StreamingTitleDetailsDialog
 import com.horizontv.launcher.ui.components.SurpriseMeDialog
 import com.horizontv.launcher.ui.components.TileOrderDialog
@@ -232,6 +240,9 @@ fun LauncherScreen(
   onToggleWeatherBackdrop: () -> Unit,
   onToggleWeatherAmbientMood: () -> Unit = {},
   onToggleWeatherAmbientParticles: () -> Unit = {},
+  onToggleWeatherParticlesBottomOnly: () -> Unit = {},
+  onToggleDevMode: () -> Unit = {},
+  onSetDevWeatherPreview: (WeatherCondition?) -> Unit = {},
   onRefreshWeather: () -> Unit,
   onToggle24HourClock: () -> Unit,
   onSetGridColumns: (Int) -> Unit,
@@ -280,6 +291,13 @@ fun LauncherScreen(
   onToggleLockHomeLayout: () -> Unit,
   onSetHomeTileSize: (String) -> Unit,
   onToggleMinimalistDockMode: () -> Unit = {},
+  onToggleFloatingGlassDock: () -> Unit = {},
+  onToggleSpotlightShelfEnabled: () -> Unit = {},
+  onApplyHomeStylePreset: (String) -> Unit = {},
+  onSelectSpotlightTab: (SpotlightShelfTab) -> Unit = {},
+  onOpenRenameTvInput: (TvInputSource) -> Unit = {},
+  onCloseRenameTvInput: () -> Unit = {},
+  onSaveTvInputLabel: (String, String) -> Unit = { _, _ -> },
   onSetMinimalistDockMode: (Boolean) -> Unit = {},
   onSet24HourClock: (Boolean) -> Unit = {},
   onOpenSetupWizard: () -> Unit = {},
@@ -567,9 +585,10 @@ fun LauncherScreen(
       dimAlpha = state.settings.wallpaperDimAlpha,
       focusedTint = state.focusedApp?.tintColor,
       kenBurnsEnabled = state.settings.wallpaperKenBurns,
-      weatherCondition = if (state.settings.weatherEnabled) state.weatherData?.condition else null,
-      weatherAmbientMood = state.settings.weatherAmbientMood,
-      weatherAmbientParticles = state.settings.weatherAmbientParticles,
+      weatherCondition = state.devWeatherPreview ?: if (state.settings.weatherEnabled) state.weatherData?.condition else null,
+      weatherAmbientMood = state.settings.weatherAmbientMood || state.devWeatherPreview != null,
+      weatherAmbientParticles = state.settings.weatherAmbientParticles || state.devWeatherPreview != null,
+      weatherParticlesBottomOnly = state.settings.weatherParticlesBottomOnly,
     )
 
     if (state.isLoading) {
@@ -620,7 +639,45 @@ fun LauncherScreen(
 
       val hasInWindowOverlay = state.isSearchVisible || state.isSettingsOpen || state.isScreensaverActive
 
-      Column(
+      val spotlightEntryRequester = remember { FocusRequester() }
+      val showSpotlightShelf = state.settings.spotlightShelfEnabled
+      val topBarDownTarget = if (showSpotlightShelf) spotlightEntryRequester else rowEntryRequester(heroRow)
+
+      if (clockStyle == ClockStyle.THEATER) {
+        TheaterHeroHome(
+          state = state,
+          cardSurface = theme.cardSurface,
+          accent = accent,
+          tileSize = tileSize,
+          tileCornerStyle = tileCornerStyle,
+          tileFocusStyle = tileFocusStyle,
+          heroRow = heroRow,
+          extraRows = extraRows,
+          onLaunchApp = onLaunchApp,
+          onOpenFolder = onOpenFolder,
+          onOpenAppMenu = onOpenAppMenu,
+          onToggleSearch = onToggleSearch,
+          onOpenSurpriseMe = onOpenSurpriseMe,
+          onOpenTvInputs = onOpenTvInputs,
+          onOpenSettings = onOpenSettings,
+          onOpenSystemSettings = onOpenSystemSettings,
+          onFocusContinueWatchingItem = onFocusContinueWatchingItem,
+          onClearContinueWatchingHover = onClearContinueWatchingHover,
+          onOpenContinueWatchingItem = onOpenContinueWatchingItem,
+          onOpenTrendingDetails = onOpenTrendingDetails,
+          onOpenTrendingBrowser = onOpenTrendingBrowser,
+          homeFocusTrigger = homeFocusTrigger,
+          modifier = Modifier
+            .fillMaxSize()
+            .focusProperties {
+              canFocus = !hasInWindowOverlay
+              onEnter = {
+                if (hasInWindowOverlay) cancelFocusChange()
+              }
+            }
+            .navigationBarsPadding(),
+        )
+      } else Column(
         modifier = Modifier
           .fillMaxSize()
           .focusProperties {
@@ -631,15 +688,16 @@ fun LauncherScreen(
           }
           .navigationBarsPadding()
           .padding(
-            top = if (minimalistMode) 24.dp else 30.dp,
+            top = if (minimalistMode || showSpotlightShelf) 20.dp else 30.dp,
             bottom = if (minimalistMode) 4.dp else 10.dp,
           ),
       ) {
         // Fixed Top Hero: Clock, Date, Weather, Controls, Reorder Hint, and Locked ClearLogo
-        // Takes all remaining space above the single active row and stays completely stationary
+        // In Android TV mode, the top bar is compact and the multi-row feed fills the rest of the screen.
+        val isAndroidTvMode = clockStyle == ClockStyle.ANDROID_TV && !showSpotlightShelf
         Box(
           modifier = Modifier
-            .weight(1f)
+            .then(if (isAndroidTvMode) Modifier.padding(bottom = 18.dp) else Modifier.weight(1f))
             .fillMaxWidth()
             .padding(horizontal = 48.dp),
         ) {
@@ -677,7 +735,7 @@ fun LauncherScreen(
               onOpenCustomize = onOpenSettings,
               onOpenSystemSettings = onOpenSystemSettings,
               topBarFocusRequester = topBarFocusRequester,
-              downFocusRequester = rowEntryRequester(heroRow),
+              downFocusRequester = topBarDownTarget,
               onTopBarFocused = {
                 isHeroEntryFocused = false
                 onClearContinueWatchingHover()
@@ -710,16 +768,48 @@ fun LauncherScreen(
                 }
               }
             }
+            if (showSpotlightShelf) {
+              val compactSpotlight = clockStyle != ClockStyle.EDITORIAL &&
+                clockStyle != ClockStyle.MINIMAL &&
+                state.settings.weatherEnabled &&
+                state.settings.weatherShowForecast
+              EditorialSpotlightShelf(
+                activeTab = state.spotlightTab,
+                continueItems = state.continueWatchingItems,
+                trendingItems = state.trendingItems,
+                accent = accent,
+                cardSurface = theme.cardSurface,
+                cornerStyle = tileCornerStyle,
+                shelfEntryRequester = spotlightEntryRequester,
+                upFocusRequester = topBarFocusRequester,
+                downFocusRequester = rowEntryRequester(heroRow),
+                onSelectTab = onSelectSpotlightTab,
+                onFocusContinueItem = { cwItem ->
+                  isHeroEntryFocused = false
+                  onFocusContinueWatchingItem(cwItem)
+                },
+                onClickContinueItem = onOpenContinueWatchingItem,
+                onFocusTrendingItem = {
+                  isHeroEntryFocused = false
+                  onClearContinueWatchingHover()
+                },
+                onClickTrendingItem = onOpenTrendingDetails,
+                onOpenMoreTrending = onOpenTrendingBrowser,
+                compactHeight = compactSpotlight,
+                modifier = Modifier.padding(top = 4.dp),
+              )
+            }
           }
 
           // Bottom-Right Locked ClearLogo / Reddit Credit Slot
           val isHoverPreviewSlide = state.continueWatchingHoverSlide != null
           val activeSlide = when {
+            showSpotlightShelf || isAndroidTvMode -> null
             isHoverPreviewSlide -> state.continueWatchingHoverSlide
             state.settings.jellyfinEnabled && state.settings.activeWallpaperShowTitle -> state.jellyfinSlide
             else -> null
           }
-          Box(
+          if (!isAndroidTvMode) Box(
             modifier = Modifier
               .align(Alignment.BottomEnd)
               .padding(bottom = 8.dp),
@@ -785,13 +875,40 @@ fun LauncherScreen(
         // Sized to exactly one row so only the active row is visible at a time (no peeking next row).
         // Uses NoAutoBringIntoViewSpec on the vertical dock so Compose never fights our exact row alignment,
         // while restoring default BringIntoViewSpec inside so horizontal LazyRow scrolling stays native.
+        val useGlassDock = state.settings.floatingGlassDock && !isAndroidTvMode
+        val isOnScrolledRow = verticalScrollState.value > 12 || dockScrollTargetY > 12
+        val targetDockHeight = if (useGlassDock && !isOnScrolledRow) {
+          (maxRowTileHeightDp + (if (state.settings.showTileTitles) 52 else 28)).dp
+        } else {
+          singleRowDockHeight
+        }
+        val effectiveDockHeight by animateDpAsState(
+          targetValue = targetDockHeight,
+          animationSpec = tween(durationMillis = 220),
+          label = "dockHeightAnim",
+        )
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .height(singleRowDockHeight)
-            .padding(horizontal = 16.dp),
+            .then(if (isAndroidTvMode) Modifier.weight(1f) else Modifier.height(effectiveDockHeight))
+            .padding(horizontal = if (useGlassDock) 32.dp else 16.dp)
+            .then(
+              if (useGlassDock) {
+                Modifier
+                  .clip(RoundedCornerShape(26.dp))
+                  .background(Color(0x9E0B111E))
+                  .border(1.2.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
+                  .padding(top = if (isOnScrolledRow) 8.dp else 0.dp)
+              } else {
+                Modifier
+              },
+            ),
         ) {
-          val bottomScrollSlack = if (extraRows.isNotEmpty() || state.settings.showAllAppsSection) {
+          val hasRowsBelowHero = extraRows.isNotEmpty() ||
+            state.settings.showAllAppsSection ||
+            (state.settings.showContinueWatchingRow && state.continueWatchingItems.isNotEmpty()) ||
+            (state.settings.showTrendingRow && state.trendingItems.isNotEmpty())
+          val bottomScrollSlack = if (hasRowsBelowHero) {
             singleRowDockHeight
           } else {
             0.dp
@@ -804,7 +921,7 @@ fun LauncherScreen(
                 .fillMaxSize()
                 .verticalScroll(verticalScrollState)
                 .padding(bottom = bottomScrollSlack),
-              verticalArrangement = Arrangement.spacedBy(48.dp),
+              verticalArrangement = Arrangement.spacedBy(if (isAndroidTvMode) 24.dp else 48.dp),
             ) {
               CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
                 // Primary Row (Row 0)
@@ -885,7 +1002,7 @@ fun LauncherScreen(
                     } else {
                       null
                     },
-                    upFocusRequester = topBarFocusRequester,
+                    upFocusRequester = if (showSpotlightShelf) spotlightEntryRequester else topBarFocusRequester,
                     downFocusRequester = heroDownTarget,
                     focusRequesterFor = { pkg ->
                       rowCardFocusRequesters.getOrPut("${heroRow.id}:$pkg") { FocusRequester() }
@@ -907,8 +1024,8 @@ fun LauncherScreen(
                     onFinishReorder = onStopReordering,
                     showTileTitles = state.settings.showTileTitles,
                     isAppPinLocked = { pkg -> state.settings.isAppPinLocked(pkg) },
-                    showHeader = !minimalistMode,
-                    compactVerticalPadding = minimalistMode,
+                    showHeader = !minimalistMode && !useGlassDock && !showSpotlightShelf,
+                    compactVerticalPadding = minimalistMode || useGlassDock,
                     tileOpacity = tileOpacity,
                     tileSpacingDp = tileSpacingDp,
                     cornerStyle = tileCornerStyle,
@@ -1504,6 +1621,11 @@ fun LauncherScreen(
         onToggleWeatherBackdrop = onToggleWeatherBackdrop,
         onToggleWeatherAmbientMood = onToggleWeatherAmbientMood,
         onToggleWeatherAmbientParticles = onToggleWeatherAmbientParticles,
+        onToggleWeatherParticlesBottomOnly = onToggleWeatherParticlesBottomOnly,
+        devModeEnabled = state.devModeEnabled,
+        devWeatherPreview = state.devWeatherPreview,
+        onToggleDevMode = onToggleDevMode,
+        onSetDevWeatherPreview = onSetDevWeatherPreview,
         onRefreshWeather = onRefreshWeather,
         onOpenSelfAppInfo = { onOpenAppInfo("com.horizontv.launcher") },
         onToggleShowSearchBar = onToggleShowSearchBar,
@@ -1533,6 +1655,9 @@ fun LauncherScreen(
         onToggleLockHomeLayout = onToggleLockHomeLayout,
         onSetHomeTileSize = onSetHomeTileSize,
         onToggleMinimalistDockMode = onToggleMinimalistDockMode,
+        onToggleFloatingGlassDock = onToggleFloatingGlassDock,
+        onToggleSpotlightShelfEnabled = onToggleSpotlightShelfEnabled,
+        onApplyHomeStylePreset = onApplyHomeStylePreset,
         onSetTileOpacity = onSetTileOpacity,
         onSetTileSpacing = onSetTileSpacing,
         onSetTileCornerStyle = onSetTileCornerStyle,
@@ -1596,9 +1721,26 @@ fun LauncherScreen(
     if (state.isTvInputsDialogOpen) {
       TvInputsDialog(
         inputs = state.tvInputs,
+        customLabels = state.settings.customTvInputLabels,
         accent = accent,
         onSelectInput = onSelectTvInput,
+        onRenameInput = onOpenRenameTvInput,
         onDismiss = onCloseTvInputs,
+      )
+    }
+
+    val renamingInput = state.renamingTvInput
+    if (renamingInput != null) {
+      RenameTextDialog(
+        title = "Name ${renamingInput.label}",
+        subtitle = "Give this HDMI / TV input a friendly device name (e.g. PS5, Fire TV, Apple TV)",
+        initialValue = state.settings.customTvInputLabels[renamingInput.id].orEmpty(),
+        placeholder = "e.g. PlayStation 5, Fire TV, Sky Q",
+        resetLabel = "Reset Name",
+        accent = accent,
+        onSave = { name -> onSaveTvInputLabel(renamingInput.id, name) },
+        onReset = { onSaveTvInputLabel(renamingInput.id, "") },
+        onDismiss = onCloseRenameTvInput,
       )
     }
 

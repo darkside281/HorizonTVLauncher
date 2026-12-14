@@ -58,6 +58,7 @@ import com.horizontv.launcher.model.ReorderTarget
 import com.horizontv.launcher.model.ScreensaverMode
 import com.horizontv.launcher.model.SearchProviderFilter
 import com.horizontv.launcher.model.SeasonalTrending
+import com.horizontv.launcher.model.SpotlightShelfTab
 import com.horizontv.launcher.model.StreamingArtworkSource
 import com.horizontv.launcher.model.StreamingOffer
 import com.horizontv.launcher.model.StreamingSearchItem
@@ -67,6 +68,7 @@ import com.horizontv.launcher.model.SurpriseTypeFilter
 import com.horizontv.launcher.model.TrendingBrowserTab
 import com.horizontv.launcher.model.TvInputSource
 import com.horizontv.launcher.model.UpdateCheckSchedule
+import com.horizontv.launcher.model.WeatherCondition
 import com.horizontv.launcher.model.WeatherForecastSize
 import com.horizontv.launcher.model.WeatherLocation
 import com.horizontv.launcher.model.WebCompanionInfo
@@ -138,10 +140,10 @@ class LauncherViewModel(
     if (_uiState.value.settings.weatherEnabled && _uiState.value.settings.isWeatherConfigured) {
       startWeatherRefreshLoop()
     }
-    if (_uiState.value.settings.showContinueWatchingRow) {
+    if (_uiState.value.settings.showContinueWatchingRow || _uiState.value.settings.spotlightShelfEnabled) {
       refreshContinueWatching()
     }
-    if (_uiState.value.settings.showTrendingRow) {
+    if (_uiState.value.settings.showTrendingRow || _uiState.value.settings.spotlightShelfEnabled) {
       refreshTrendingTitles()
     }
     refreshScreensaverPhotoCount()
@@ -1343,10 +1345,10 @@ class LauncherViewModel(
     if (_uiState.value.settings.weatherEnabled && _uiState.value.settings.isWeatherConfigured) {
       startWeatherRefreshLoop()
     }
-    if (_uiState.value.settings.showContinueWatchingRow) {
+    if (_uiState.value.settings.showContinueWatchingRow || _uiState.value.settings.spotlightShelfEnabled) {
       refreshContinueWatching()
     }
-    if (_uiState.value.settings.showTrendingRow) {
+    if (_uiState.value.settings.showTrendingRow || _uiState.value.settings.spotlightShelfEnabled) {
       refreshTrendingTitles()
     }
   }
@@ -1365,6 +1367,28 @@ class LauncherViewModel(
 
   fun toggleWeatherAmbientParticles() {
     updateSettings { it.copy(weatherAmbientParticles = !it.weatherAmbientParticles) }
+  }
+
+  fun toggleWeatherParticlesBottomOnly() {
+    updateSettings { it.copy(weatherParticlesBottomOnly = !it.weatherParticlesBottomOnly) }
+  }
+
+  fun toggleDevMode() {
+    val next = !_uiState.value.devModeEnabled
+    _uiState.update {
+      it.copy(
+        devModeEnabled = next,
+        devWeatherPreview = if (next) it.devWeatherPreview else null,
+      )
+    }
+    showStatus(if (next) "Developer Mode enabled" else "Developer Mode off — live weather restored")
+  }
+
+  fun setDevWeatherPreview(condition: WeatherCondition?) {
+    _uiState.update { it.copy(devWeatherPreview = condition) }
+    showStatus(
+      if (condition == null) "Weather preview: Live Weather" else "Previewing weather effect: ${condition.label}",
+    )
   }
 
   fun refreshWeather() {
@@ -2083,7 +2107,7 @@ class LauncherViewModel(
 
   fun refreshTrendingTitles() {
     val s = _uiState.value.settings
-    if (!s.showTrendingRow) return
+    if (!s.showTrendingRow && !s.spotlightShelfEnabled) return
     val shortNames = JustWatchServicePreset.entries
       .filter { it.id in s.justWatchServices }
       .flatMap { it.shortNames }
@@ -2329,6 +2353,135 @@ class LauncherViewModel(
 
   fun toggleShowSurpriseMeButton() {
     updateSettings { it.copy(showSurpriseMeButton = !it.showSurpriseMeButton) }
+  }
+
+  fun toggleFloatingGlassDock() {
+    val next = !_uiState.value.settings.floatingGlassDock
+    updateSettings { it.copy(floatingGlassDock = next) }
+  }
+
+  fun toggleSpotlightShelfEnabled() {
+    val next = !_uiState.value.settings.spotlightShelfEnabled
+    updateSettings { it.copy(spotlightShelfEnabled = next) }
+    if (next) {
+      refreshContinueWatching()
+      refreshTrendingTitles()
+    }
+  }
+
+  fun applyHomeStylePreset(presetId: String) {
+    when (presetId.lowercase()) {
+      "editorial" -> {
+        updateSettings {
+          it.copy(
+            minimalistDockMode = false,
+            floatingGlassDock = true,
+            spotlightShelfEnabled = true,
+            clockStyle = ClockStyle.EDITORIAL.id,
+            tileCornerStyle = TileCornerStyle.ROUNDED.id,
+            showTileTitles = false,
+          )
+        }
+        refreshContinueWatching()
+        refreshTrendingTitles()
+        showStatus("Editorial Spotlight theme applied")
+      }
+      "cinema" -> {
+        updateSettings {
+          it.copy(
+            minimalistDockMode = false,
+            floatingGlassDock = true,
+            spotlightShelfEnabled = false,
+            clockStyle = ClockStyle.MINIMAL.id,
+            tileCornerStyle = TileCornerStyle.SOFT.id,
+            tileFocusStyle = TileFocusStyle.OUTLINE.id,
+            showTileTitles = false,
+          )
+        }
+        showStatus("Cinema Glass theme applied")
+      }
+      "skypill" -> {
+        updateSettings {
+          it.copy(
+            minimalistDockMode = false,
+            floatingGlassDock = true,
+            spotlightShelfEnabled = false,
+            clockStyle = ClockStyle.PILL.id,
+            tileCornerStyle = TileCornerStyle.SOFT.id,
+            tileFocusStyle = TileFocusStyle.OUTLINE.id,
+            showTileTitles = false,
+          )
+        }
+        showStatus("Sky Pill theme applied")
+      }
+      "androidtv" -> {
+        updateSettings {
+          it.copy(
+            minimalistDockMode = false,
+            floatingGlassDock = false,
+            spotlightShelfEnabled = false,
+            clockStyle = ClockStyle.ANDROID_TV.id,
+            tileCornerStyle = TileCornerStyle.ROUNDED.id,
+            tileFocusStyle = TileFocusStyle.OUTLINE.id,
+            showTileTitles = true,
+          )
+        }
+        showStatus("Android TV theme applied")
+      }
+      "theater" -> {
+        updateSettings {
+          it.copy(
+            minimalistDockMode = false,
+            floatingGlassDock = false,
+            spotlightShelfEnabled = false,
+            clockStyle = ClockStyle.THEATER.id,
+            tileCornerStyle = TileCornerStyle.ROUNDED.id,
+            tileFocusStyle = TileFocusStyle.OUTLINE.id,
+            showTileTitles = true,
+          )
+        }
+        refreshContinueWatching()
+        refreshTrendingTitles()
+        showStatus("Theater Hero theme applied")
+      }
+      else -> {
+        updateSettings {
+          it.copy(
+            minimalistDockMode = false,
+            floatingGlassDock = false,
+            spotlightShelfEnabled = false,
+            clockStyle = ClockStyle.CLASSIC.id,
+            tileCornerStyle = TileCornerStyle.ROUNDED.id,
+            tileFocusStyle = TileFocusStyle.GLOW.id,
+            showTileTitles = true,
+          )
+        }
+        showStatus("Horizon Classic theme restored")
+      }
+    }
+  }
+
+  fun selectSpotlightTab(tab: SpotlightShelfTab) {
+    _uiState.update { it.copy(spotlightTab = tab) }
+  }
+
+  fun openRenameTvInput(input: TvInputSource) {
+    _uiState.update { it.copy(renamingTvInput = input) }
+  }
+
+  fun closeRenameTvInput() {
+    _uiState.update { it.copy(renamingTvInput = null) }
+  }
+
+  fun saveTvInputLabel(inputId: String, newLabel: String) {
+    val cleaned = newLabel.trim()
+    updateSettings { s ->
+      val nextMap = s.customTvInputLabels.toMutableMap()
+      if (cleaned.isEmpty()) nextMap.remove(inputId) else nextMap[inputId] = cleaned
+      s.copy(customTvInputLabels = nextMap)
+    }
+    _uiState.update { it.copy(renamingTvInput = null) }
+    showStatus(if (cleaned.isEmpty()) "Reset HDMI input name" else "Input named \"$cleaned\"")
   }
 
   fun setStreamingArtworkSource(sourceId: String) {
@@ -2626,7 +2779,7 @@ class LauncherViewModel(
 
   fun refreshContinueWatching() {
     val s = _uiState.value.settings
-    if (!s.showContinueWatchingRow) return
+    if (!s.showContinueWatchingRow && !s.spotlightShelfEnabled) return
     val provider = when {
       s.activeWallpaperProvider in setOf(MediaWallpaperProvider.JELLYFIN, MediaWallpaperProvider.PLEX, MediaWallpaperProvider.EMBY) &&
         s.isProviderConfigured(s.activeWallpaperProvider) -> s.activeWallpaperProvider

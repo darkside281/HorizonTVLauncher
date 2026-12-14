@@ -150,12 +150,21 @@ enum class ClockStyle(val id: String, val label: String) {
   CLASSIC("classic", "Classic"),
   CENTERED("centered", "Centered Cinema"),
   ANALOG("analog", "Analog Dial"),
-  MINIMAL("minimal", "Minimal");
+  MINIMAL("minimal", "Minimal"),
+  EDITORIAL("editorial", "Editorial"),
+  PILL("pill", "Floating Pill"),
+  ANDROID_TV("android_tv", "Android TV"),
+  THEATER("theater", "Theater Hero");
 
   companion object {
     fun fromId(id: String?): ClockStyle =
       entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: CLASSIC
   }
+}
+
+enum class SpotlightShelfTab(val label: String) {
+  CONTINUE("Continue"),
+  TRENDING("Trending"),
 }
 
 enum class ClockFontStyle(val id: String, val label: String) {
@@ -782,6 +791,7 @@ data class LauncherSettings(
   val weatherShowBackdrop: Boolean = true,
   val weatherAmbientMood: Boolean = false,
   val weatherAmbientParticles: Boolean = false,
+  val weatherParticlesBottomOnly: Boolean = true,
   val showClock: Boolean = true,
   val showDate: Boolean = true,
   val use24HourClock: Boolean = false,
@@ -803,6 +813,9 @@ data class LauncherSettings(
   val showTvInputsButton: Boolean = true,
   val lockHomeLayout: Boolean = false,
   val minimalistDockMode: Boolean = false,
+  val floatingGlassDock: Boolean = false,
+  val spotlightShelfEnabled: Boolean = false,
+  val customTvInputLabels: Map<String, String> = emptyMap(),
   val tileOpacity: Float = 1.0f,
   val tileSpacing: String = HomeTileSpacing.NORMAL.id,
   val tileCornerStyle: String = TileCornerStyle.ROUNDED.id,
@@ -1160,6 +1173,8 @@ data class LauncherUiState(
   val jellyfinLibraries: List<JellyfinLibrary> = emptyList(),
   val weatherData: WeatherData? = null,
   val weatherFetchError: String? = null,
+  val devModeEnabled: Boolean = false,
+  val devWeatherPreview: WeatherCondition? = null,
   val isWeatherDialogOpen: Boolean = false,
   val isSearchingWeather: Boolean = false,
   val weatherSearchResults: List<WeatherLocation> = emptyList(),
@@ -1169,6 +1184,8 @@ data class LauncherUiState(
   val screensaverPhotoCount: Int = 0,
   val tvInputs: List<TvInputSource> = emptyList(),
   val isTvInputsDialogOpen: Boolean = false,
+  val renamingTvInput: TvInputSource? = null,
+  val spotlightTab: SpotlightShelfTab = SpotlightShelfTab.CONTINUE,
   val availableUpdate: AppUpdateInfo? = null,
   val latestRelease: AppUpdateInfo? = null,
   val showUpdateDialog: Boolean = false,
@@ -1184,6 +1201,7 @@ data class LauncherUiState(
       isSearchVisible ||
       isSurpriseMeOpen ||
       isTrendingBrowserOpen ||
+      renamingTvInput != null ||
       trendingDetailsItem != null ||
       menuTarget != null ||
       isSetupWizardOpen ||

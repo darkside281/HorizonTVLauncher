@@ -104,6 +104,11 @@ object SettingsBackupCodec : SettingsBackupSerializer {
     root.put("showTvInputsButton", settings.showTvInputsButton)
     root.put("lockHomeLayout", settings.lockHomeLayout)
     root.put("minimalistDockMode", settings.minimalistDockMode)
+    root.put("floatingGlassDock", settings.floatingGlassDock)
+    root.put("spotlightShelfEnabled", settings.spotlightShelfEnabled)
+    val tvInputLabelsObj = JSONObject()
+    settings.customTvInputLabels.forEach { (k, v) -> tvInputLabelsObj.put(k, v) }
+    root.put("customTvInputLabels", tvInputLabelsObj)
     root.put("tileOpacity", settings.tileOpacity.toDouble())
     root.put("tileSpacing", settings.tileSpacing)
     root.put("tileCornerStyle", settings.tileCornerStyle)
@@ -226,6 +231,7 @@ object SettingsBackupCodec : SettingsBackupSerializer {
       put("showBackdrop", settings.weatherShowBackdrop)
       put("ambientMood", settings.weatherAmbientMood)
       put("ambientParticles", settings.weatherAmbientParticles)
+      put("particlesBottomOnly", settings.weatherParticlesBottomOnly)
     }
     root.put("weather", weatherObj)
 
@@ -343,6 +349,23 @@ object SettingsBackupCodec : SettingsBackupSerializer {
       showTvInputsButton = root.optBoolean("showTvInputsButton", existing.showTvInputsButton),
       lockHomeLayout = root.optBoolean("lockHomeLayout", existing.lockHomeLayout),
       minimalistDockMode = root.optBoolean("minimalistDockMode", existing.minimalistDockMode),
+      floatingGlassDock = root.optBoolean("floatingGlassDock", existing.floatingGlassDock),
+      spotlightShelfEnabled = root.optBoolean("spotlightShelfEnabled", existing.spotlightShelfEnabled),
+      customTvInputLabels = if (root.has("customTvInputLabels")) {
+        val obj = root.optJSONObject("customTvInputLabels")
+        buildMap {
+          if (obj != null) {
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+              val k = keys.next()
+              val v = obj.optString(k, "").trim()
+              if (k.isNotBlank() && v.isNotEmpty()) put(k, v)
+            }
+          }
+        }
+      } else {
+        existing.customTvInputLabels
+      },
       tileOpacity = root.optDouble("tileOpacity", existing.tileOpacity.toDouble()).toFloat().coerceIn(0.35f, 1.0f),
       tileSpacing = HomeTileSpacing.fromId(
         root.optString("tileSpacing", existing.tileSpacing),
@@ -534,6 +557,8 @@ object SettingsBackupCodec : SettingsBackupSerializer {
         ?: existing.weatherAmbientMood,
       weatherAmbientParticles = w?.optBoolean("ambientParticles", existing.weatherAmbientParticles)
         ?: existing.weatherAmbientParticles,
+      weatherParticlesBottomOnly = w?.optBoolean("particlesBottomOnly", existing.weatherParticlesBottomOnly)
+        ?: existing.weatherParticlesBottomOnly,
       screensaverEnabled = ss?.optBoolean("enabled", existing.screensaverEnabled) ?: existing.screensaverEnabled,
       screensaverMode = ScreensaverMode.fromId(
         ss?.optString("mode", existing.screensaverMode) ?: existing.screensaverMode,
@@ -686,6 +711,7 @@ class LauncherPreferences(context: Context) : SettingsStore {
       weatherShowBackdrop = prefs.getBoolean(KEY_WEATHER_BACKDROP, true),
       weatherAmbientMood = prefs.getBoolean(KEY_WEATHER_AMBIENT_MOOD, false),
       weatherAmbientParticles = prefs.getBoolean(KEY_WEATHER_AMBIENT_PARTICLES, false),
+      weatherParticlesBottomOnly = prefs.getBoolean(KEY_WEATHER_PARTICLES_BOTTOM_ONLY, true),
       showClock = prefs.getBoolean(KEY_SHOW_CLOCK, true),
       showDate = prefs.getBoolean(KEY_SHOW_DATE, true),
       use24HourClock = prefs.getBoolean(KEY_USE_24H, false),
@@ -709,6 +735,9 @@ class LauncherPreferences(context: Context) : SettingsStore {
       showTvInputsButton = prefs.getBoolean(KEY_SHOW_TV_INPUTS, true),
       lockHomeLayout = prefs.getBoolean(KEY_LOCK_HOME_LAYOUT, false),
       minimalistDockMode = prefs.getBoolean(KEY_MINIMALIST_DOCK, false),
+      floatingGlassDock = prefs.getBoolean(KEY_FLOATING_GLASS_DOCK, false),
+      spotlightShelfEnabled = prefs.getBoolean(KEY_SPOTLIGHT_SHELF, false),
+      customTvInputLabels = decodeStringMap(prefs.getString(KEY_TV_INPUT_LABELS, null)),
       tileOpacity = prefs.getFloat(KEY_TILE_OPACITY, 1.0f).coerceIn(0.35f, 1.0f),
       tileSpacing = HomeTileSpacing.fromId(
         prefs.getString(KEY_TILE_SPACING, HomeTileSpacing.NORMAL.id),
@@ -823,6 +852,7 @@ class LauncherPreferences(context: Context) : SettingsStore {
       .putBoolean(KEY_WEATHER_BACKDROP, settings.weatherShowBackdrop)
       .putBoolean(KEY_WEATHER_AMBIENT_MOOD, settings.weatherAmbientMood)
       .putBoolean(KEY_WEATHER_AMBIENT_PARTICLES, settings.weatherAmbientParticles)
+      .putBoolean(KEY_WEATHER_PARTICLES_BOTTOM_ONLY, settings.weatherParticlesBottomOnly)
       .putBoolean(KEY_SHOW_CLOCK, settings.showClock)
       .putBoolean(KEY_SHOW_DATE, settings.showDate)
       .putBoolean(KEY_USE_24H, settings.use24HourClock)
@@ -844,6 +874,9 @@ class LauncherPreferences(context: Context) : SettingsStore {
       .putBoolean(KEY_SHOW_TV_INPUTS, settings.showTvInputsButton)
       .putBoolean(KEY_LOCK_HOME_LAYOUT, settings.lockHomeLayout)
       .putBoolean(KEY_MINIMALIST_DOCK, settings.minimalistDockMode)
+      .putBoolean(KEY_FLOATING_GLASS_DOCK, settings.floatingGlassDock)
+      .putBoolean(KEY_SPOTLIGHT_SHELF, settings.spotlightShelfEnabled)
+      .putString(KEY_TV_INPUT_LABELS, encodeStringMap(settings.customTvInputLabels))
       .putFloat(KEY_TILE_OPACITY, settings.tileOpacity.coerceIn(0.35f, 1.0f))
       .putString(KEY_TILE_SPACING, settings.tileSpacing)
       .putString(KEY_TILE_CORNER_STYLE, settings.tileCornerStyle)
@@ -1071,6 +1104,7 @@ class LauncherPreferences(context: Context) : SettingsStore {
     private const val KEY_WEATHER_BACKDROP = "weather_show_backdrop"
     private const val KEY_WEATHER_AMBIENT_MOOD = "weather_ambient_mood"
     private const val KEY_WEATHER_AMBIENT_PARTICLES = "weather_ambient_particles"
+    private const val KEY_WEATHER_PARTICLES_BOTTOM_ONLY = "weather_particles_bottom_only"
     private const val KEY_SHOW_CLOCK = "show_clock"
     private const val KEY_SHOW_DATE = "show_date"
     private const val KEY_USE_24H = "use_24h_clock"
@@ -1092,6 +1126,9 @@ class LauncherPreferences(context: Context) : SettingsStore {
     private const val KEY_SHOW_TV_INPUTS = "show_tv_inputs_button"
     private const val KEY_LOCK_HOME_LAYOUT = "lock_home_layout"
     private const val KEY_MINIMALIST_DOCK = "minimalist_dock_mode"
+    private const val KEY_FLOATING_GLASS_DOCK = "floating_glass_dock"
+    private const val KEY_SPOTLIGHT_SHELF = "spotlight_shelf_enabled"
+    private const val KEY_TV_INPUT_LABELS = "custom_tv_input_labels_json"
     private const val KEY_TILE_OPACITY = "tile_opacity"
     private const val KEY_TILE_SPACING = "tile_spacing"
     private const val KEY_TILE_CORNER_STYLE = "tile_corner_style"

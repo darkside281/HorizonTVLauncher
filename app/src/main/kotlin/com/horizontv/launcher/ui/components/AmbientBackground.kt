@@ -52,6 +52,7 @@ fun AmbientBackground(
   weatherCondition: WeatherCondition? = null,
   weatherAmbientMood: Boolean = false,
   weatherAmbientParticles: Boolean = false,
+  weatherParticlesBottomOnly: Boolean = true,
 ) {
   val context = LocalContext.current
   val customBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = customWallpaperUri) {
@@ -290,7 +291,10 @@ fun AmbientBackground(
 
     // Ultra-light GPU-drawn ambient weather particles (zero recompositions)
     if (weatherAmbientMood && weatherAmbientParticles && weatherCondition != null) {
-      WeatherParticlesOverlay(condition = weatherCondition)
+      WeatherParticlesOverlay(
+        condition = weatherCondition,
+        bottomOnly = weatherParticlesBottomOnly,
+      )
     }
   }
 }
@@ -298,7 +302,8 @@ fun AmbientBackground(
 private data class WeatherParticle(
   val x: Float,
   val y: Float,
-  val speed: Float,
+  val speedCycles: Int,
+  val swayCycles: Int,
   val size: Float,
   val alpha: Float,
   val phase: Float,
@@ -307,31 +312,46 @@ private data class WeatherParticle(
 )
 
 @Composable
-private fun WeatherParticlesOverlay(condition: WeatherCondition) {
+private fun WeatherParticlesOverlay(
+  condition: WeatherCondition,
+  bottomOnly: Boolean = true,
+) {
   val durationMs = when (condition) {
-    WeatherCondition.RAIN, WeatherCondition.STORM -> 2_600
-    WeatherCondition.DRIZZLE -> 4_000
-    WeatherCondition.SNOW -> 11_000
-    else -> 14_000
+    WeatherCondition.RAIN, WeatherCondition.STORM -> if (bottomOnly) 1_150 else 1_600
+    WeatherCondition.DRIZZLE -> if (bottomOnly) 1_900 else 2_600
+    WeatherCondition.SNOW -> if (bottomOnly) 8_500 else 12_000
+    WeatherCondition.CLEAR -> 9_000
+    WeatherCondition.FOG -> 24_000
+    WeatherCondition.PARTLY_CLOUDY, WeatherCondition.CLOUDY -> 30_000
   }
   val count = when (condition) {
-    WeatherCondition.RAIN, WeatherCondition.STORM -> 65
-    WeatherCondition.DRIZZLE -> 38
-    WeatherCondition.SNOW -> 55
-    else -> 26
+    WeatherCondition.RAIN, WeatherCondition.STORM -> if (bottomOnly) 60 else 75
+    WeatherCondition.DRIZZLE -> if (bottomOnly) 34 else 42
+    WeatherCondition.SNOW -> if (bottomOnly) 44 else 58
+    WeatherCondition.CLEAR -> 3
+    WeatherCondition.PARTLY_CLOUDY -> 7
+    WeatherCondition.CLOUDY -> 11
+    WeatherCondition.FOG -> 8
   }
-  val particles = remember(condition) {
+  val particles = remember(condition, bottomOnly) {
     val rng = Random(4219 + condition.ordinal * 97)
     List(count) {
+      val speedCycles = when (condition) {
+        WeatherCondition.RAIN, WeatherCondition.STORM -> 2 + rng.nextInt(2) // 2 or 3 full loops/cycle -> fast, seamless
+        WeatherCondition.DRIZZLE -> 1 + rng.nextInt(2)                      // 1 or 2 full loops/cycle -> gentle, seamless
+        WeatherCondition.SNOW -> 1 + rng.nextInt(2)                         // 1 or 2 full loops/cycle -> soft, seamless
+        else -> 1                                                           // 1 full horizontal drift/cycle -> zero seam
+      }
       WeatherParticle(
         x = rng.nextFloat(),
         y = rng.nextFloat(),
-        speed = 0.65f + rng.nextFloat() * 0.95f,
+        speedCycles = speedCycles,
+        swayCycles = 1 + rng.nextInt(2),
         size = rng.nextFloat(),
         alpha = rng.nextFloat(),
         phase = rng.nextFloat() * 6.283185f,
-        swayAmp = 8f + rng.nextFloat() * 24f,
-        windSlant = 0.08f + rng.nextFloat() * 0.14f,
+        swayAmp = 10f + rng.nextFloat() * 24f,
+        windSlant = 0.10f + rng.nextFloat() * 0.10f,
       )
     }
   }
@@ -350,14 +370,18 @@ private fun WeatherParticlesOverlay(condition: WeatherCondition) {
     val t = phaseState.value
     val w = size.width
     val h = size.height
+    val yStart = if (bottomOnly) h * 0.64f else 0f
+    val bandH = h - yStart
     when (condition) {
       WeatherCondition.SNOW -> {
         for (p in particles) {
-          val y = ((p.y + t * p.speed) % 1f) * h
-          val sway = sin((t * 6.283185f) + p.phase) * p.swayAmp
+          val fracY = (p.y + t * p.speedCycles) % 1f
+          val y = yStart + fracY * bandH
+          val edgeFade = if (bottomOnly) (fracY / 0.25f).coerceIn(0f, 1f) else 1f
+          val sway = sin((t * 6.283185f * p.swayCycles) + p.phase) * p.swayAmp
           val x = (p.x * w + sway + w) % w
           val r = 1.4f + p.size * 3.2f
-          val a = 0.16f + p.alpha * 0.34f
+          val a = (0.18f + p.alpha * 0.34f) * edgeFade
           drawCircle(
             color = Color.White.copy(alpha = a),
             radius = r,
@@ -366,17 +390,21 @@ private fun WeatherParticlesOverlay(condition: WeatherCondition) {
         }
       }
       WeatherCondition.RAIN, WeatherCondition.DRIZZLE, WeatherCondition.STORM -> {
-        val baseLen = if (condition == WeatherCondition.DRIZZLE) 14f else 22f
-        val extraLen = if (condition == WeatherCondition.DRIZZLE) 12f else 20f
+        val baseLen = if (condition == WeatherCondition.DRIZZLE) 14f else 24f
+        val extraLen = if (condition == WeatherCondition.DRIZZLE) 12f else 22f
         for (p in particles) {
-          val y = ((p.y + t * p.speed) % 1f) * h
-          val x = ((p.x * w) - (y * p.windSlant) + w * 2f) % w
+          val fracY = (p.y + t * p.speedCycles) % 1f
+          val y = yStart + fracY * (bandH + 40f) - 20f
+          val edgeFade = if (bottomOnly) (fracY / 0.28f).coerceIn(0f, 1f) else 1f
+          val x = ((p.x * w) - (fracY * bandH * p.windSlant) + w * 2f) % w
           val len = baseLen + p.size * extraLen
-          val a = if (condition == WeatherCondition.DRIZZLE) {
-            0.10f + p.alpha * 0.14f
-          } else {
-            0.14f + p.alpha * 0.22f
-          }
+          val a = (
+            if (condition == WeatherCondition.DRIZZLE) {
+              0.12f + p.alpha * 0.14f
+            } else {
+              0.16f + p.alpha * 0.24f
+            }
+          ) * edgeFade
           drawLine(
             color = Color(0xFFB3E5FC).copy(alpha = a),
             start = Offset(x, y),
@@ -385,17 +413,90 @@ private fun WeatherParticlesOverlay(condition: WeatherCondition) {
             cap = StrokeCap.Round,
           )
         }
+        // Subtle distant lightning flash on Storm
+        if (condition == WeatherCondition.STORM) {
+          val flashAlpha = when {
+            t in 0.14f..0.165f -> 0.14f
+            t in 0.175f..0.19f -> 0.08f
+            t in 0.72f..0.74f -> 0.11f
+            else -> 0f
+          }
+          if (flashAlpha > 0f) {
+            val flashCenter = if (bottomOnly) Offset(w * 0.55f, h * 0.92f) else Offset(w * 0.68f, h * 0.12f)
+            val flashRadius = if (bottomOnly) w * 0.45f else w * 0.65f
+            drawRect(
+              brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFE0F2FE).copy(alpha = flashAlpha), Color.Transparent),
+                center = flashCenter,
+                radius = flashRadius,
+              ),
+            )
+          }
+        }
       }
-      else -> {
-        // Gentle organic floating ambient motes for Clear / Cloudy / Fog
+      WeatherCondition.CLEAR -> {
+        // Gentle breathing golden sun glow (bottom horizon if bottomOnly, upper sky if full screen)
+        val pulse = 0.5f + 0.5f * sin(t * 6.283185f)
+        val sunCenter = if (bottomOnly) Offset(w * 0.50f, h * 0.98f) else Offset(w * 0.80f, h * 0.16f)
+        val radius = w * ((if (bottomOnly) 0.30f else 0.34f) + pulse * 0.04f)
+        drawCircle(
+          brush = Brush.radialGradient(
+            colors = listOf(
+              Color(0xFFFFE082).copy(alpha = 0.14f + pulse * 0.06f),
+              Color(0xFFFFB74D).copy(alpha = 0.06f + pulse * 0.03f),
+              Color.Transparent,
+            ),
+            center = sunCenter,
+            radius = radius,
+          ),
+          center = sunCenter,
+          radius = radius,
+        )
+      }
+      WeatherCondition.PARTLY_CLOUDY, WeatherCondition.CLOUDY -> {
+        // Soft, wide translucent cloud wisps drifting seamlessly horizontally
+        val maxAlpha = if (condition == WeatherCondition.CLOUDY) 0.11f else 0.075f
         for (p in particles) {
-          val y = ((p.y - t * (0.35f + p.speed * 0.35f) + 2f) % 1f) * h
-          val sway = sin((t * 6.283185f) + p.phase) * p.swayAmp
-          val x = (p.x * w + sway + w) % w
+          val span = w * 1.60f
+          val cx = ((p.x + t * p.speedCycles) % 1f) * span - w * 0.30f
+          val cy = if (bottomOnly) yStart + bandH * (0.35f + p.y * 0.65f) else h * (0.08f + p.y * 0.42f)
+          val radius = w * ((if (bottomOnly) 0.11f else 0.14f) + p.size * 0.13f)
+          val a = maxAlpha * (0.45f + p.alpha * 0.55f)
           drawCircle(
-            color = Color.White.copy(alpha = 0.06f + p.alpha * 0.10f),
-            radius = 1.5f + p.size * 2.8f,
-            center = Offset(x, y),
+            brush = Brush.radialGradient(
+              colors = listOf(
+                Color(0xFFE2E8F0).copy(alpha = a),
+                Color(0xFFCBD5E1).copy(alpha = a * 0.45f),
+                Color.Transparent,
+              ),
+              center = Offset(cx, cy),
+              radius = radius,
+            ),
+            center = Offset(cx, cy),
+            radius = radius,
+          )
+        }
+      }
+      WeatherCondition.FOG -> {
+        // Layered horizontal mist banks drifting seamlessly
+        for (p in particles) {
+          val span = w * 1.70f
+          val cx = ((p.x + t * p.speedCycles) % 1f) * span - w * 0.35f
+          val cy = if (bottomOnly) yStart + bandH * (0.30f + p.y * 0.70f) else h * (0.34f + p.y * 0.52f)
+          val radius = w * ((if (bottomOnly) 0.14f else 0.20f) + p.size * 0.14f)
+          val a = 0.08f + p.alpha * 0.07f
+          drawCircle(
+            brush = Brush.radialGradient(
+              colors = listOf(
+                Color(0xFFCBD5E1).copy(alpha = a),
+                Color(0xFF94A3B8).copy(alpha = a * 0.35f),
+                Color.Transparent,
+              ),
+              center = Offset(cx, cy),
+              radius = radius,
+            ),
+            center = Offset(cx, cy),
+            radius = radius,
           )
         }
       }

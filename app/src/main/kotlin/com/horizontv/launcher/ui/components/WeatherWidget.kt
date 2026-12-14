@@ -57,6 +57,7 @@ fun WeatherWidget(
   iconStyle: WeatherIconStyle,
   showBackdrop: Boolean,
   accent: AccentPreset,
+  centered: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   val textShadow = remember {
@@ -73,6 +74,7 @@ fun WeatherWidget(
 
   Column(
     modifier = modifier,
+    horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     // Current Weather Summary Line right under the date

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -147,9 +148,9 @@ fun LauncherTopBar(
     )
   }
 
-  val controlsRow: @Composable () -> Unit = {
+  val controlsRow: @Composable (Boolean) -> Unit = { inlineCompact ->
     Row(
-      modifier = Modifier.padding(top = 6.dp),
+      modifier = Modifier.padding(top = if (inlineCompact) 0.dp else 6.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -231,11 +232,261 @@ fun LauncherTopBar(
     }
   }
 
+  if (clockStyle == ClockStyle.PILL) {
+    val shortDateText = remember(currentTimeMillis) {
+      SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now)
+    }
+    Column(
+      modifier = modifier.fillMaxWidth(),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(50),
+        color = Color(0x88101828),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+      ) {
+        Row(
+          modifier = Modifier.padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          if (showClock) {
+            Row(verticalAlignment = Alignment.Bottom) {
+              Text(
+                text = timeText,
+                style = MaterialTheme.typography.titleLarge.copy(
+                  fontSize = 22.sp,
+                  fontFamily = fontFamily,
+                  fontWeight = FontWeight.SemiBold,
+                  fontFeatureSettings = "tnum",
+                ),
+                color = Color.White,
+                maxLines = 1,
+              )
+              if (amPmText.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                  text = amPmText.uppercase(Locale.getDefault()),
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                  color = Color.White.copy(alpha = 0.78f),
+                  modifier = Modifier.padding(bottom = 3.dp),
+                )
+              }
+            }
+          }
+          if (showDate) {
+            Text(
+              text = shortDateText,
+              style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+              color = Color.White.copy(alpha = 0.86f),
+              maxLines = 1,
+            )
+          }
+          if (weatherEnabled && weatherData != null) {
+            Text(
+              text = "${weatherData.currentTemp}°",
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+              color = Color.White,
+              maxLines = 1,
+            )
+          }
+          Box(
+            modifier = Modifier
+              .width(1.dp)
+              .height(20.dp)
+              .background(Color.White.copy(alpha = 0.20f)),
+          )
+          controlsRow(true)
+        }
+      }
+
+      if (weatherEnabled && weatherData != null && weatherShowForecast) {
+        WeatherWidget(
+          weather = weatherData,
+          daysToShow = weatherDays,
+          showForecastDays = true,
+          forecastSize = weatherForecastSize,
+          iconStyle = weatherIconStyle,
+          showBackdrop = true,
+          accent = accent,
+          centered = true,
+        )
+      }
+    }
+    return
+  }
+
+  if (clockStyle == ClockStyle.ANDROID_TV) {
+    val shortDateText = remember(currentTimeMillis) {
+      SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now)
+    }
+    Row(
+      modifier = modifier
+        .fillMaxWidth()
+        .padding(top = 2.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      // Left: Android TV Search pill + optional quick shortcuts
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        if (showSearchButton) {
+          QuickActionPill(
+            icon = if (isSearchActive) Icons.Rounded.Close else Icons.Rounded.Search,
+            label = if (isSearchActive) "Close" else "Search",
+            accent = accent,
+            highlighted = isSearchActive,
+            onClick = onToggleSearch,
+            onFocused = onTopBarFocused,
+            modifier = Modifier
+              .focusRequester(topBarFocusRequester)
+              .focusProperties {
+                up = FocusRequester.Cancel
+                left = FocusRequester.Cancel
+                if (downFocusRequester != null) down = downFocusRequester
+              },
+          )
+        }
+        if (showSurpriseMeButton) {
+          QuickActionIcon(
+            icon = Icons.Rounded.Casino,
+            contentDescription = "Surprise Me — Movie Night Picker",
+            accent = accent,
+            onClick = onOpenSurpriseMe,
+            onFocused = onTopBarFocused,
+            modifier = Modifier
+              .then(if (!showSearchButton) Modifier.focusRequester(topBarFocusRequester) else Modifier)
+              .focusProperties {
+                up = FocusRequester.Cancel
+                if (!showSearchButton) left = FocusRequester.Cancel
+                if (downFocusRequester != null) down = downFocusRequester
+              },
+          )
+        }
+        if (showTvInputsButton) {
+          QuickActionIcon(
+            icon = Icons.Rounded.SettingsInputHdmi,
+            contentDescription = "TV Inputs (HDMI)",
+            accent = accent,
+            onClick = onOpenTvInputs,
+            onFocused = onTopBarFocused,
+            modifier = Modifier
+              .then(if (!showSearchButton && !showSurpriseMeButton) Modifier.focusRequester(topBarFocusRequester) else Modifier)
+              .focusProperties {
+                up = FocusRequester.Cancel
+                if (!showSearchButton && !showSurpriseMeButton) left = FocusRequester.Cancel
+                if (downFocusRequester != null) down = downFocusRequester
+              },
+          )
+        }
+      }
+
+      // Right: Classic Android TV status strip (Weather, Date, Time, Customize, Settings)
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        if (weatherEnabled && weatherData != null) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            WeatherConditionIcon(
+              condition = weatherData.condition,
+              style = weatherIconStyle,
+              accent = accent,
+              size = 20.dp,
+            )
+            Text(
+              text = "${weatherData.currentTemp}°",
+              style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum",
+                shadow = heroShadow,
+              ),
+              color = Color.White.copy(alpha = 0.92f),
+              maxLines = 1,
+            )
+          }
+        }
+        if (showDate) {
+          Text(
+            text = shortDateText,
+            style = MaterialTheme.typography.bodyMedium.copy(
+              fontWeight = FontWeight.Normal,
+              shadow = heroShadow,
+            ),
+            color = Color.White.copy(alpha = 0.78f),
+            maxLines = 1,
+          )
+        }
+        if (showClock) {
+          Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+              text = timeText,
+              style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = 24.sp,
+                fontFamily = fontFamily,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum",
+                shadow = heroShadow,
+              ),
+              color = Color.White,
+              maxLines = 1,
+            )
+            if (amPmText.isNotEmpty()) {
+              Spacer(modifier = Modifier.width(3.dp))
+              Text(
+                text = amPmText.uppercase(Locale.getDefault()),
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontWeight = FontWeight.Medium,
+                  shadow = heroShadow,
+                ),
+                color = Color.White.copy(alpha = 0.76f),
+                modifier = Modifier.padding(bottom = 3.dp),
+              )
+            }
+          }
+        }
+        QuickActionIcon(
+          icon = Icons.Rounded.Palette,
+          contentDescription = "Customize Horizon",
+          accent = accent,
+          onClick = onOpenCustomize,
+          onFocused = onTopBarFocused,
+          modifier = Modifier
+            .then(if (!showSearchButton && !showSurpriseMeButton && !showTvInputsButton) Modifier.focusRequester(topBarFocusRequester) else Modifier)
+            .focusProperties {
+              up = FocusRequester.Cancel
+              if (!showSearchButton && !showSurpriseMeButton && !showTvInputsButton) left = FocusRequester.Cancel
+              if (downFocusRequester != null) down = downFocusRequester
+            },
+        )
+        QuickActionIcon(
+          icon = Icons.Rounded.Settings,
+          contentDescription = "Android System Settings",
+          accent = accent,
+          onClick = onOpenSystemSettings,
+          onFocused = onTopBarFocused,
+          modifier = Modifier.focusProperties {
+            up = FocusRequester.Cancel
+            right = FocusRequester.Cancel
+            if (downFocusRequester != null) down = downFocusRequester
+          },
+        )
+      }
+    }
+    return
+  }
+
   if (clockStyle == ClockStyle.CENTERED) {
     Box(modifier = modifier.fillMaxWidth()) {
       // Top-right quick controls stay pinned cleanly
       Box(modifier = Modifier.align(Alignment.TopEnd)) {
-        controlsRow()
+        controlsRow(false)
       }
       // Large centered editorial cinema clock, date & weather
       Column(
@@ -290,7 +541,7 @@ fun LauncherTopBar(
             maxLines = 1,
           )
         }
-        if (weatherEnabled && weatherData != null) {
+        if (weatherEnabled && weatherData != null && clockStyle != ClockStyle.EDITORIAL) {
           if (showClock || showDate) Spacer(modifier = Modifier.height(10.dp))
           WeatherWidget(
             weather = weatherData,
@@ -300,6 +551,7 @@ fun LauncherTopBar(
             iconStyle = weatherIconStyle,
             showBackdrop = weatherShowBackdrop,
             accent = accent,
+            centered = true,
           )
         }
       }
@@ -316,6 +568,84 @@ fun LauncherTopBar(
       modifier = Modifier.weight(1f, fill = false),
     ) {
       when (clockStyle) {
+        ClockStyle.EDITORIAL -> {
+          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (weatherEnabled && weatherData != null) {
+              Text(
+                text = "${weatherData.currentTemp}° ${weatherData.condition.label.uppercase(Locale.getDefault())}",
+                style = MaterialTheme.typography.labelMedium.copy(
+                  fontWeight = FontWeight.Medium,
+                  letterSpacing = 1.6.sp,
+                  shadow = heroShadow,
+                ),
+                color = Color.White.copy(alpha = 0.72f),
+                maxLines = 1,
+              )
+            }
+            if (showClock || showDate) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                if (showClock) {
+                  Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                      text = timeText,
+                      style = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = 38.sp,
+                        lineHeight = 40.sp,
+                        fontFamily = fontFamily,
+                        fontWeight = fontWeight,
+                        fontFeatureSettings = "tnum",
+                        shadow = heroShadow,
+                      ),
+                      color = Color.White,
+                      maxLines = 1,
+                    )
+                    if (amPmText.isNotEmpty()) {
+                      Spacer(modifier = Modifier.width(4.dp))
+                      Text(
+                        text = amPmText.uppercase(Locale.getDefault()),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                          fontFamily = fontFamily,
+                          fontWeight = FontWeight.Medium,
+                          letterSpacing = 0.8.sp,
+                          shadow = heroShadow,
+                        ),
+                        color = Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.padding(bottom = 6.dp),
+                        maxLines = 1,
+                      )
+                    }
+                  }
+                }
+                if (showClock && showDate) {
+                  Box(
+                    modifier = Modifier
+                      .width(1.dp)
+                      .height(22.dp)
+                      .background(Color.White.copy(alpha = 0.28f)),
+                  )
+                }
+                if (showDate) {
+                  Text(
+                    text = dateText.uppercase(Locale.getDefault()),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                      fontFamily = fontFamily,
+                      fontWeight = FontWeight.Normal,
+                      letterSpacing = 1.8.sp,
+                      shadow = heroShadow,
+                    ),
+                    color = Color.White.copy(alpha = 0.84f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+          }
+        }
+
         ClockStyle.MINIMAL -> {
           if (showClock || showDate) {
             Row(
@@ -485,7 +815,7 @@ fun LauncherTopBar(
         }
       }
 
-      if (weatherEnabled && weatherData != null) {
+      if (weatherEnabled && weatherData != null && clockStyle != ClockStyle.EDITORIAL) {
         if (showClock || showDate) Spacer(modifier = Modifier.height(10.dp))
         WeatherWidget(
           weather = weatherData,
@@ -500,7 +830,7 @@ fun LauncherTopBar(
     }
 
     Spacer(modifier = Modifier.width(20.dp))
-    controlsRow()
+    controlsRow(false)
   }
 }
 

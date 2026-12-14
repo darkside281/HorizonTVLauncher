@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.SettingsInputComponent
 import androidx.compose.material.icons.rounded.SettingsInputHdmi
 import androidx.compose.material.icons.rounded.Tv
@@ -52,8 +53,10 @@ import com.horizontv.launcher.model.TvInputSource
 @Composable
 fun TvInputsDialog(
   inputs: List<TvInputSource>,
+  customLabels: Map<String, String> = emptyMap(),
   accent: AccentPreset,
   onSelectInput: (TvInputSource) -> Unit,
+  onRenameInput: (TvInputSource) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val firstItemRequester = remember { FocusRequester() }
@@ -119,7 +122,7 @@ fun TvInputsDialog(
                   color = Color.White,
                 )
                 Text(
-                  text = "Select an HDMI or TV source",
+                  text = "Select an HDMI or TV source • Tap ✏️ to name inputs",
                   style = MaterialTheme.typography.bodySmall,
                   color = Color.White.copy(alpha = 0.62f),
                 )
@@ -157,12 +160,27 @@ fun TvInputsDialog(
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               inputs.forEachIndexed { idx, input ->
-                TvInputRow(
-                  input = input,
-                  accent = accent,
-                  onClick = { onSelectInput(input) },
-                  modifier = if (idx == 0) Modifier.focusRequester(firstItemRequester) else Modifier,
-                )
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  TvInputRow(
+                    input = input,
+                    customLabel = customLabels[input.id],
+                    accent = accent,
+                    onClick = { onSelectInput(input) },
+                    modifier = Modifier
+                      .weight(1f)
+                      .then(if (idx == 0) Modifier.focusRequester(firstItemRequester) else Modifier),
+                  )
+                  QuickActionIcon(
+                    icon = Icons.Rounded.Edit,
+                    contentDescription = "Rename ${input.label}",
+                    accent = accent,
+                    onClick = { onRenameInput(input) },
+                  )
+                }
               }
             }
           }
@@ -175,6 +193,7 @@ fun TvInputsDialog(
 @Composable
 private fun TvInputRow(
   input: TvInputSource,
+  customLabel: String?,
   accent: AccentPreset,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
@@ -231,22 +250,37 @@ private fun TvInputRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
-          Text(
-            text = if (input.isConnected) "${input.typeLabel} • Connected" else input.typeLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isFocused) accent.onPrimary.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.58f),
-          )
+          if (customLabel.isNullOrBlank()) {
+            Text(
+              text = if (input.isConnected) "${input.typeLabel} • Connected" else input.typeLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = if (isFocused) accent.onPrimary.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.58f),
+            )
+          }
         }
       }
 
-      if (input.isConnected) {
-        Spacer(modifier = Modifier.width(8.dp))
-        Box(
-          modifier = Modifier
-            .size(9.dp)
-            .clip(CircleShape)
-            .background(if (isFocused) accent.onPrimary else Color(0xFF34D399)),
-        )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (!customLabel.isNullOrBlank()) {
+          Text(
+            text = if (input.isConnected) "$customLabel • On" else customLabel,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            color = if (isFocused) accent.onPrimary.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.72f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        if (input.isConnected) {
+          Box(
+            modifier = Modifier
+              .size(9.dp)
+              .clip(CircleShape)
+              .background(if (isFocused) accent.onPrimary else Color(0xFF34D399)),
+          )
+        }
       }
     }
   }
