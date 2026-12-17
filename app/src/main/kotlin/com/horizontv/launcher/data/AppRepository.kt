@@ -599,6 +599,12 @@ class AppRepository(private val context: Context) : InstalledAppsDataSource {
             if (appLaunch != null && startActivitySafe(appLaunch)) return true
           }
         }
+      } else if (deep.startsWith("nuvio:", ignoreCase = true)) {
+        val nuvioPkg = knownPackageForProvider("nuvio", "Nuvio")
+        val nuvioIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deep)).apply {
+          if (!nuvioPkg.isNullOrBlank()) setPackage(nuvioPkg)
+        }
+        if (startActivitySafe(nuvioIntent)) return true
       } else {
         if (startActivitySafe(Intent(Intent.ACTION_VIEW, Uri.parse(deep)))) return true
       }
@@ -631,6 +637,7 @@ class AppRepository(private val context: Context) : InstalledAppsDataSource {
       s == "bbc" || name.contains("iplayer") -> listOf("uk.co.bbc.iplayer")
       s == "al4" || s == "a4p" || name.contains("channel 4") -> listOf("com.channel4.ondemand")
       s == "myf" || name == "my5" -> listOf("com.mobileiq.demand5")
+      s == "nuvio" || name == "nuvio" -> listOf("com.nuvio.app", "com.nuvio.tv")
       else -> emptyList()
     }
     return candidates.firstOrNull { isPackageInstalled(it) }

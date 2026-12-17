@@ -414,6 +414,7 @@ class MainActivity : ComponentActivity() {
           onClearAllJustWatchServices = cb.onClearAllJustWatchServices,
           onToggleJustWatchIncludeRentBuy = cb.onToggleJustWatchIncludeRentBuy,
           onToggleJustWatchHideUnmatchedTitles = cb.onToggleJustWatchHideUnmatchedTitles,
+          onToggleNuvioIntegration = cb.onToggleNuvioIntegration,
           onSetJustWatchRegion = cb.onSetJustWatchRegion,
           onToggleJustWatchShowRottenTomatoes = cb.onToggleJustWatchShowRottenTomatoes,
           onToggleJustWatchShowAgeRating = cb.onToggleJustWatchShowAgeRating,
@@ -659,6 +660,7 @@ class MainActivity : ComponentActivity() {
     val onClearAllJustWatchServices = vm::clearAllJustWatchServices
     val onToggleJustWatchIncludeRentBuy = vm::toggleJustWatchIncludeRentBuy
     val onToggleJustWatchHideUnmatchedTitles = vm::toggleJustWatchHideUnmatchedTitles
+    val onToggleNuvioIntegration = vm::toggleNuvioIntegration
     val onSetJustWatchRegion = vm::setJustWatchRegion
     val onToggleJustWatchShowRottenTomatoes = vm::toggleJustWatchShowRottenTomatoes
     val onToggleJustWatchShowAgeRating = vm::toggleJustWatchShowAgeRating

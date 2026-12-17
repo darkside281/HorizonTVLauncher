@@ -138,6 +138,7 @@ object SettingsBackupCodec : SettingsBackupSerializer {
     root.put("justWatchServices", jwServicesArr)
     root.put("justWatchIncludeRentBuy", settings.justWatchIncludeRentBuy)
     root.put("justWatchHideUnmatchedTitles", settings.justWatchHideUnmatchedTitles)
+    root.put("enableNuvioIntegration", settings.enableNuvioIntegration)
     root.put("justWatchRegion", settings.justWatchRegion)
     root.put("justWatchShowRottenTomatoes", settings.justWatchShowRottenTomatoes)
     root.put("justWatchShowAgeRating", settings.justWatchShowAgeRating)
@@ -452,6 +453,7 @@ object SettingsBackupCodec : SettingsBackupSerializer {
       },
       justWatchIncludeRentBuy = root.optBoolean("justWatchIncludeRentBuy", existing.justWatchIncludeRentBuy),
       justWatchHideUnmatchedTitles = root.optBoolean("justWatchHideUnmatchedTitles", existing.justWatchHideUnmatchedTitles),
+      enableNuvioIntegration = root.optBoolean("enableNuvioIntegration", existing.enableNuvioIntegration),
       justWatchRegion = JustWatchRegion.fromCode(root.optString("justWatchRegion", existing.justWatchRegion)).code,
       justWatchShowRottenTomatoes = root.optBoolean("justWatchShowRottenTomatoes", existing.justWatchShowRottenTomatoes),
       justWatchShowAgeRating = root.optBoolean("justWatchShowAgeRating", existing.justWatchShowAgeRating),
@@ -757,6 +759,7 @@ class LauncherPreferences(context: Context) : SettingsStore {
         ?: LauncherSettings.DEFAULT_JUSTWATCH_SERVICES,
       justWatchIncludeRentBuy = prefs.getBoolean(KEY_JW_INCLUDE_RENT_BUY, true),
       justWatchHideUnmatchedTitles = prefs.getBoolean(KEY_JW_HIDE_UNMATCHED, false),
+      enableNuvioIntegration = prefs.getBoolean(KEY_ENABLE_NUVIO, false),
       justWatchRegion = JustWatchRegion.fromCode(prefs.getString(KEY_JW_REGION, JustWatchRegion.GB.code)).code,
       justWatchShowRottenTomatoes = prefs.getBoolean(KEY_JW_SHOW_RT, true),
       justWatchShowAgeRating = prefs.getBoolean(KEY_JW_SHOW_AGE_RATING, true),
@@ -887,6 +890,7 @@ class LauncherPreferences(context: Context) : SettingsStore {
       .putStringSet(KEY_JW_SERVICES, settings.justWatchServices)
       .putBoolean(KEY_JW_INCLUDE_RENT_BUY, settings.justWatchIncludeRentBuy)
       .putBoolean(KEY_JW_HIDE_UNMATCHED, settings.justWatchHideUnmatchedTitles)
+      .putBoolean(KEY_ENABLE_NUVIO, settings.enableNuvioIntegration)
       .putString(KEY_JW_REGION, settings.justWatchRegion)
       .putBoolean(KEY_JW_SHOW_RT, settings.justWatchShowRottenTomatoes)
       .putBoolean(KEY_JW_SHOW_AGE_RATING, settings.justWatchShowAgeRating)
@@ -1139,6 +1143,7 @@ class LauncherPreferences(context: Context) : SettingsStore {
     private const val KEY_JW_SERVICES = "justwatch_services_v2"
     private const val KEY_JW_INCLUDE_RENT_BUY = "justwatch_include_rent_buy"
     private const val KEY_JW_HIDE_UNMATCHED = "justwatch_hide_unmatched_titles"
+    private const val KEY_ENABLE_NUVIO = "enable_nuvio_integration"
     private const val KEY_JW_REGION = "justwatch_region"
     private const val KEY_JW_SHOW_RT = "justwatch_show_rotten_tomatoes"
     private const val KEY_JW_SHOW_AGE_RATING = "justwatch_show_age_rating"

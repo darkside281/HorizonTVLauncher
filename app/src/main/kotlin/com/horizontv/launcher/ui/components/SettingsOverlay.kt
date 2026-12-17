@@ -202,6 +202,7 @@ fun SettingsOverlay(
   onClearAllJustWatchServices: () -> Unit,
   onToggleJustWatchIncludeRentBuy: () -> Unit,
   onToggleJustWatchHideUnmatchedTitles: () -> Unit,
+  onToggleNuvioIntegration: () -> Unit = {},
   onSetJustWatchRegion: (JustWatchRegion) -> Unit = {},
   onToggleJustWatchShowRottenTomatoes: () -> Unit = {},
   onToggleJustWatchShowAgeRating: () -> Unit = {},
@@ -847,6 +848,7 @@ fun SettingsOverlay(
                     onToggleJustWatchFilterServices = onToggleJustWatchFilterServices,
                     onToggleJustWatchIncludeRentBuy = onToggleJustWatchIncludeRentBuy,
                     onToggleJustWatchHideUnmatchedTitles = onToggleJustWatchHideUnmatchedTitles,
+                    onToggleNuvioIntegration = onToggleNuvioIntegration,
                     onSelectAllJustWatchServices = onSelectAllJustWatchServices,
                     onClearAllJustWatchServices = onClearAllJustWatchServices,
                     onToggleJustWatchService = onToggleJustWatchService,
@@ -1470,6 +1472,7 @@ private fun SettingsSearchPane(
   onToggleJustWatchFilterServices: () -> Unit,
   onToggleJustWatchIncludeRentBuy: () -> Unit,
   onToggleJustWatchHideUnmatchedTitles: () -> Unit,
+  onToggleNuvioIntegration: () -> Unit = {},
   onSelectAllJustWatchServices: () -> Unit,
   onClearAllJustWatchServices: () -> Unit,
   onToggleJustWatchService: (String) -> Unit,
@@ -1729,6 +1732,19 @@ private fun SettingsSearchPane(
             modifier = Modifier.focusProperties { left = activeTabRequester },
           )
         }
+
+        SettingsToggleRow(
+          title = "Watch on Nuvio Integration",
+          subtitle = if (settings.enableNuvioIntegration) {
+            "On — adds a 'Nuvio' watch button to Search, Trending & Movie Night Picker"
+          } else {
+            "Off — enable to jump directly from Horizon into Nuvio for any movie or TV show"
+          },
+          checked = settings.enableNuvioIntegration,
+          accent = accent,
+          onClick = onToggleNuvioIntegration,
+          modifier = Modifier.focusProperties { left = activeTabRequester },
+        )
 
         Row(
           modifier = Modifier.fillMaxWidth(),

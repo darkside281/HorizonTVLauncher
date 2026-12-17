@@ -251,6 +251,19 @@ data class StreamingSearchItem(
         else -> "${m}m"
       }
     }
+
+  fun nuvioOfferOrNull(): StreamingOffer? {
+    val imdb = imdbId?.trim().orEmpty()
+    if (imdb.isBlank()) return null
+    val kind = if (objectType.equals("SHOW", ignoreCase = true)) "series" else "movie"
+    return StreamingOffer(
+      providerName = "Nuvio",
+      shortName = "nuvio",
+      monetizationType = "FLATRATE",
+      deeplinkUrl = "nuvio://detail/$kind/$imdb",
+      webUrl = null,
+    )
+  }
 }
 
 enum class JustWatchRegion(val code: String, val label: String, val ratingExample: String) {
@@ -826,6 +839,7 @@ data class LauncherSettings(
   val justWatchServices: Set<String> = DEFAULT_JUSTWATCH_SERVICES,
   val justWatchIncludeRentBuy: Boolean = true,
   val justWatchHideUnmatchedTitles: Boolean = false,
+  val enableNuvioIntegration: Boolean = false,
   val justWatchRegion: String = JustWatchRegion.GB.code,
   val justWatchShowRottenTomatoes: Boolean = true,
   val justWatchShowAgeRating: Boolean = true,
@@ -1352,6 +1366,13 @@ data class LauncherUiState(
           val matchesService = !settings.justWatchFilterServices ||
             activePresets.any { preset -> preset.matches(offer) }
           matchesMonetization && matchesService
+        }.let { list ->
+          val nuvio = if (settings.enableNuvioIntegration) item.nuvioOfferOrNull() else null
+          if (nuvio != null && list.none { it.shortName.equals("nuvio", ignoreCase = true) }) {
+            list + nuvio
+          } else {
+            list
+          }
         }
         val isFilteringActive = settings.justWatchFilterServices || !settings.justWatchIncludeRentBuy
         if (settings.justWatchHideUnmatchedTitles && isFilteringActive && filteredOffers.isEmpty()) {

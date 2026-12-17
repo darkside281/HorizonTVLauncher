@@ -1755,7 +1755,7 @@ class LauncherViewModel(
 
   fun openStreamingOffer(offer: StreamingOffer) {
     if (appDataSource.openStreamingOffer(offer)) {
-      toggleSearch()
+      if (_uiState.value.isSearchVisible) toggleSearch()
     } else {
       showStatus("Could not open ${offer.providerName}")
     }
@@ -2100,6 +2100,13 @@ class LauncherViewModel(
         val matchesMonetization = s.justWatchIncludeRentBuy || offer.isIncluded
         val matchesService = activePresets.isEmpty() || activePresets.any { preset -> preset.matches(offer) }
         matchesMonetization && matchesService
+      }.let { list ->
+        val nuvio = if (s.enableNuvioIntegration) item.nuvioOfferOrNull() else null
+        if (nuvio != null && list.none { it.shortName.equals("nuvio", ignoreCase = true) }) {
+          list + nuvio
+        } else {
+          list
+        }
       }
       if (filteredOffers.isEmpty()) null else item.copy(offers = filteredOffers)
     }
@@ -3429,6 +3436,13 @@ class LauncherViewModel(
     val next = !_uiState.value.settings.justWatchFilterServices
     updateSettings { it.copy(justWatchFilterServices = next) }
     showStatus(if (next) "JustWatch filtered to your selected services" else "Showing all JustWatch streaming services")
+  }
+
+  fun toggleNuvioIntegration() {
+    val next = !_uiState.value.settings.enableNuvioIntegration
+    updateSettings { it.copy(enableNuvioIntegration = next) }
+    refreshTrendingTitles()
+    showStatus(if (next) "Watch on Nuvio enabled" else "Watch on Nuvio disabled")
   }
 
   fun toggleJustWatchService(serviceId: String) {
