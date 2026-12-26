@@ -2867,6 +2867,14 @@ class LauncherViewModel(
     updateSettings { it.copy(homeTileSize = resolved.id) }
   }
 
+  fun setAllRowsTileShape(shapeId: String) {
+    val resolved = TileAspectShape.fromId(shapeId)
+    updateSettings { s ->
+      s.copy(rows = s.rows.map { it.copy(tileShape = resolved.id) })
+    }
+    showStatus("Icon shape: ${resolved.label}")
+  }
+
   fun toggleMinimalistDockMode() {
     val next = !_uiState.value.settings.minimalistDockMode
     updateSettings { it.copy(minimalistDockMode = next) }

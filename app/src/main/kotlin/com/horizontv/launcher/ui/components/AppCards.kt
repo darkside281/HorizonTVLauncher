@@ -125,7 +125,7 @@ fun FavoriteBannerCard(
     tileShape.dimensionsFor(tileSize)
   }
   val cornerRadius = cornerStyle.radiusDp.dp
-  val cardShape = RoundedCornerShape(cornerRadius)
+  val cardShape = if (tileShape == TileAspectShape.CIRCLE_1_1) CircleShape else RoundedCornerShape(cornerRadius)
   val activeFocus = isFocused || isReordering
 
   val targetScale = when {
@@ -289,7 +289,8 @@ fun FavoriteBannerCard(
       border = BorderStroke(borderWidth, borderColor),
     ) {
       Box(modifier = Modifier.fillMaxSize()) {
-        val useBannerFill = app.banner != null && (tileShape != TileAspectShape.SQUARE_1_1 || app.hasCustomIcon)
+        val isCompactIconShape = tileShape == TileAspectShape.SQUARE_1_1 || tileShape == TileAspectShape.CIRCLE_1_1
+        val useBannerFill = app.banner != null && (!isCompactIconShape || app.hasCustomIcon)
         if (useBannerFill && app.banner != null) {
           Image(
             bitmap = app.banner,
@@ -624,7 +625,7 @@ fun AddFavoriteTile(
   val (shapeW, shapeH, _) = remember(tileSize, tileShape) { tileShape.dimensionsFor(tileSize) }
   val addWidthDp = if (tileShape == TileAspectShape.BANNER_16_9) tileSize.addTileWidthDp else shapeW
   val cornerRadius = cornerStyle.radiusDp.dp
-  val cardShape = RoundedCornerShape(cornerRadius)
+  val cardShape = if (tileShape == TileAspectShape.CIRCLE_1_1) CircleShape else RoundedCornerShape(cornerRadius)
 
   val scaleState = animateFloatAsState(
     targetValue = if (isFocused) 1.08f else 1f,

@@ -93,8 +93,9 @@ enum class HomeTileSpacing(val id: String, val label: String, val spacingDp: Int
 
 enum class TileAspectShape(val id: String, val label: String, val shortLabel: String) {
   BANNER_16_9("banner_16_9", "16:9 Banner", "16:9"),
-  SQUARE_1_1("square_1_1", "1:1 Square", "1:1"),
-  POSTER_2_3("poster_2_3", "2:3 Poster", "2:3");
+  SQUARE_1_1("square_1_1", "1:1 Square", "Square"),
+  CIRCLE_1_1("circle_1_1", "Round", "Round"),
+  POSTER_2_3("poster_2_3", "2:3 Poster", "Poster");
 
   fun next(): TileAspectShape {
     val all = entries
@@ -108,6 +109,12 @@ enum class TileAspectShape(val id: String, val label: String, val shortLabel: St
       HomeTileSize.SMALL -> Triple(112, 112, 56)
       HomeTileSize.MEDIUM -> Triple(132, 132, 68)
       HomeTileSize.LARGE -> Triple(156, 156, 80)
+    }
+    CIRCLE_1_1 -> when (tileSize) {
+      HomeTileSize.EXTRA_SMALL -> Triple(88, 88, 50)
+      HomeTileSize.SMALL -> Triple(112, 112, 62)
+      HomeTileSize.MEDIUM -> Triple(132, 132, 74)
+      HomeTileSize.LARGE -> Triple(156, 156, 88)
     }
     POSTER_2_3 -> when (tileSize) {
       HomeTileSize.EXTRA_SMALL -> Triple(84, 122, 42)

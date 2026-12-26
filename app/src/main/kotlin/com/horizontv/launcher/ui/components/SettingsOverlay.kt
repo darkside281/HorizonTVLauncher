@@ -220,6 +220,7 @@ fun SettingsOverlay(
   tvInputsCount: Int = 0,
   onToggleLockHomeLayout: () -> Unit,
   onSetHomeTileSize: (String) -> Unit,
+  onSetAllRowsTileShape: (String) -> Unit = {},
   onToggleMinimalistDockMode: () -> Unit = {},
   onToggleFloatingGlassDock: () -> Unit = {},
   onToggleSpotlightShelfEnabled: () -> Unit = {},
@@ -653,6 +654,40 @@ fun SettingsOverlay(
                 }
               }
 
+              // Inline Icon Shape Picker (Live Preview!)
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White.copy(alpha = 0.06f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                val activeShape = TileAspectShape.fromId(settings.rows.firstOrNull()?.tileShape)
+                Column(
+                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Text(
+                    text = "Icon Shape",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                  )
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    TileAspectShape.entries.forEach { shape ->
+                      SelectablePill(
+                        label = shape.shortLabel,
+                        selected = activeShape == shape,
+                        accent = accent,
+                        onClick = { onSetAllRowsTileShape(shape.id) },
+                        modifier = Modifier.weight(1f),
+                      )
+                    }
+                  }
+                }
+              }
+
               // Inline Accent Color Swatches (Live Preview!)
               Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -955,6 +990,7 @@ fun SettingsOverlay(
                     onToggleFloatingGlassDock = onToggleFloatingGlassDock,
                     onToggleSpotlightShelfEnabled = onToggleSpotlightShelfEnabled,
                     onSetHomeTileSize = onSetHomeTileSize,
+                    onSetAllRowsTileShape = onSetAllRowsTileShape,
                     onSetTileOpacity = onSetTileOpacity,
                     onSetTileSpacing = onSetTileSpacing,
                     onSetTileCornerStyle = onSetTileCornerStyle,
@@ -2907,6 +2943,7 @@ private fun SettingsAppearancePane(
   onToggleFloatingGlassDock: () -> Unit,
   onToggleSpotlightShelfEnabled: () -> Unit,
   onSetHomeTileSize: (String) -> Unit,
+  onSetAllRowsTileShape: (String) -> Unit = {},
   onSetTileOpacity: (Float) -> Unit,
   onSetTileSpacing: (String) -> Unit,
   onSetTileCornerStyle: (String) -> Unit,
@@ -3086,6 +3123,25 @@ private fun SettingsAppearancePane(
             selected = HomeTileSize.fromId(settings.homeTileSize) == tileSize,
             accent = accent,
             onClick = { onSetHomeTileSize(tileSize.id) },
+            modifier = Modifier
+              .weight(1f)
+              .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),
+          )
+        }
+      }
+
+      val activeShape = TileAspectShape.fromId(settings.rows.firstOrNull()?.tileShape)
+      SettingsFieldLabel("Icon Shape (All Rows)")
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        TileAspectShape.entries.forEachIndexed { idx, shape ->
+          SelectablePill(
+            label = shape.shortLabel,
+            selected = activeShape == shape,
+            accent = accent,
+            onClick = { onSetAllRowsTileShape(shape.id) },
             modifier = Modifier
               .weight(1f)
               .then(if (idx == 0) Modifier.focusProperties { left = activeTabRequester } else Modifier),

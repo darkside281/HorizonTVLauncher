@@ -449,6 +449,7 @@ class MainActivity : ComponentActivity() {
           onSelectTvInput = cb.onSelectTvInput,
           onToggleLockHomeLayout = cb.onToggleLockHomeLayout,
           onSetHomeTileSize = cb.onSetHomeTileSize,
+          onSetAllRowsTileShape = cb.onSetAllRowsTileShape,
           onToggleMinimalistDockMode = cb.onToggleMinimalistDockMode,
           onToggleFloatingGlassDock = cb.onToggleFloatingGlassDock,
           onToggleSpotlightShelfEnabled = cb.onToggleSpotlightShelfEnabled,
@@ -695,6 +696,7 @@ class MainActivity : ComponentActivity() {
     val onSelectTvInput = vm::selectTvInput
     val onToggleLockHomeLayout = vm::toggleLockHomeLayout
     val onSetHomeTileSize = vm::setHomeTileSize
+    val onSetAllRowsTileShape = vm::setAllRowsTileShape
     val onToggleMinimalistDockMode = vm::toggleMinimalistDockMode
     val onToggleFloatingGlassDock = vm::toggleFloatingGlassDock
     val onToggleSpotlightShelfEnabled = vm::toggleSpotlightShelfEnabled

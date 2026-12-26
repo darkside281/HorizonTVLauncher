@@ -123,7 +123,7 @@ fun FolderBannerCard(
 
   val (cardWidthDp, cardHeightDp, _) = remember(tileSize, tileShape) { tileShape.dimensionsFor(tileSize) }
   val cornerRadius = cornerStyle.radiusDp.dp
-  val cardShape = RoundedCornerShape(cornerRadius)
+  val cardShape = if (tileShape == TileAspectShape.CIRCLE_1_1) CircleShape else RoundedCornerShape(cornerRadius)
   val activeFocus = isFocused || isReordering
 
   val scale by animateFloatAsState(
