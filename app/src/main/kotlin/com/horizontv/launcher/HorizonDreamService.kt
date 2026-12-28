@@ -3,6 +3,7 @@ package com.horizontv.launcher
 import android.content.Context
 import android.content.res.Configuration
 import android.service.dreams.DreamService
+import android.view.KeyEvent
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -92,9 +93,23 @@ class HorizonDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
     lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
   }
 
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    val code = event.keyCode
+    val isVolumeKey = code == KeyEvent.KEYCODE_VOLUME_UP ||
+      code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+      code == KeyEvent.KEYCODE_VOLUME_MUTE
+    if (!isVolumeKey) {
+      if (event.action == KeyEvent.ACTION_DOWN) {
+        wakeUp()
+      }
+      return true
+    }
+    return super.dispatchKeyEvent(event)
+  }
+
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    isInteractive = false
+    isInteractive = true
     isFullscreen = true
     isScreenBright = true
 

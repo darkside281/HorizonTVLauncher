@@ -9,6 +9,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import android.graphics.Color as AndroidColor
+import android.view.KeyEvent
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -797,8 +798,31 @@ class MainActivity : ComponentActivity() {
     private const val EXTRA_PREVIEW_SCREENSAVER = "horizon_preview_screensaver"
   }
 
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (viewModel.uiState.value.isScreensaverActive) {
+      val code = event.keyCode
+      val isVolumeKey = code == KeyEvent.KEYCODE_VOLUME_UP ||
+        code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+        code == KeyEvent.KEYCODE_VOLUME_MUTE
+      if (!isVolumeKey) {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+          viewModel.stopScreensaver()
+          homeFocusTrigger += 1
+        }
+        return true
+      }
+    }
+    return super.dispatchKeyEvent(event)
+  }
+
   override fun onResume() {
     super.onResume()
+    // If returning from Android TV's system screensaver or another app, dismiss any stale
+    // built-in screensaver overlay and reset the idle timer so one press always wakes cleanly.
+    if (viewModel.uiState.value.isScreensaverActive) {
+      viewModel.stopScreensaver()
+    }
+    homeFocusTrigger += 1
     viewModel.refreshNetworkStatus()
   }
 }

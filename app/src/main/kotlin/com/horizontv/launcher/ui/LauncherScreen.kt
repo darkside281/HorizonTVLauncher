@@ -70,6 +70,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -412,12 +414,14 @@ fun LauncherScreen(
   var isHeroEntryFocused by remember { mutableStateOf(false) }
   var lastInteractionMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-  // Idle timer for built-in Horizon Screensaver — pauses while any modal dialog is open
+  val lifecycleOwner = LocalLifecycleOwner.current
+  // Idle timer for built-in Horizon Screensaver — pauses while any modal dialog is open or Activity is not resumed
   LaunchedEffect(
     state.settings.screensaverEnabled,
     state.settings.screensaverTimeoutMinutes,
     state.isScreensaverActive,
     state.hasAnyModalOpen,
+    homeFocusTrigger,
   ) {
     if (!state.settings.screensaverEnabled ||
       state.isScreensaverActive ||
@@ -430,6 +434,10 @@ fun LauncherScreen(
     val timeoutMs = state.settings.screensaverTimeoutMinutes.coerceIn(1, 60) * 60_000L
     while (true) {
       delay(5_000L)
+      if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        lastInteractionMillis = System.currentTimeMillis()
+        continue
+      }
       if (System.currentTimeMillis() - lastInteractionMillis >= timeoutMs) {
         onStartScreensaver()
         break
